@@ -43,17 +43,6 @@ const computeNextDue = (task) => {
 const subs = new Set();
 let saveStatus = 'idle'; // idle | saving | saved | error
 
-export const PROJECT_COLORS = [
-  { name: 'amber',  value: '#f0b952' },
-  { name: 'green',  value: '#6ec18a' },
-  { name: 'blue',   value: '#6aa9ed' },
-  { name: 'red',    value: '#e26b6b' },
-  { name: 'orange', value: '#e09454' },
-  { name: 'violet', value: '#b598e8' },
-  { name: 'pink',   value: '#e285b5' },
-  { name: 'teal',   value: '#6cc9bb' },
-];
-
 export const TASK_STATES = [
   { id: 'inbox',    label: 'Inbox' },
   { id: 'todo',     label: 'Por hacer' },
@@ -222,6 +211,8 @@ export const defaultMyTime = () => ({
 
 // In-memory state (mirror of server state)
 export const state = {
+  // Los proyectos ya no se muestran en la app (dic-2026). El campo y los projectId de
+  // tareas y bloques se conservan tal cual: así el dato no se pierde y es reversible.
   projects: [],
   tasks: [],
   blocks: [],
@@ -232,7 +223,6 @@ export const state = {
   settings: {
     dayStartHour: 7, dayEndHour: 22, weeklyGoalHours: 35,
     userName: 'Dario', theme: 'dark',
-    autoImportObsidian: true, autoImportRoot: 'Projects', autoImportDepth: 1,
   },
   fitness: defaultFitness(),
   mytime: defaultMyTime(),
@@ -477,9 +467,6 @@ export const initState = async () => {
     state.settings ||= { dayStartHour: 7, dayEndHour: 22, weeklyGoalHours: 35, userName: 'Dario', theme: 'dark' };
     state.settings.userName ||= 'Dario';
     state.settings.theme ||= 'dark';
-    if (state.settings.autoImportObsidian === undefined) state.settings.autoImportObsidian = true;
-    state.settings.autoImportRoot ||= 'Projects';
-    if (state.settings.autoImportDepth === undefined) state.settings.autoImportDepth = 1;
     if (state.settings.notifEnabled === undefined) state.settings.notifEnabled = true;
     if (state.settings.notifLeadMin === undefined) state.settings.notifLeadMin = 5;
     if (!Array.isArray(state.settings.assignees) || !state.settings.assignees.length) {
@@ -641,337 +628,13 @@ export const addActivity = (entry) => {
   if (state.activity.length > 200) state.activity.length = 200;
 };
 
-// ----- Projects -----
-export const findProject = (id) => state.projects.find(p => p.id === id);
-
-export const addProject = (data) => {
-  const p = {
-    id: uid(),
-    name: data.name || 'Proyecto sin título',
-    description: data.description || '',
-    goal: data.goal || '',
-    status: data.status || 'active',
-    health: data.health || 'on-track',
-    color: data.color || PROJECT_COLORS[0].value,
-    icon: data.icon || '',
-    milestones: data.milestones || [],
-    resources: Array.isArray(data.resources) ? data.resources : [],
-    vaultFolder: data.vaultFolder || null,
-    parentId: data.parentId || null,
-    createdAt: Date.now(),
-  };
-  mutate(s => { s.projects.push(p); }, {
-    activity: { type: 'project.create', text: `Creó proyecto **${p.name}**`, projectId: p.id },
-  });
-  return p;
-};
-
-// Helpers for hierarchy
-export const childrenOf = (parentId) =>
-  state.projects.filter(p => p.parentId === parentId);
-export const rootProjects = () =>
-  state.projects.filter(p => !p.parentId);
-
-// Auto-import top-level Projects/* (and optionally one level of subprojects).
-// Idempotent: skips already-linked folders. Returns counts.
-const folderDepth = (folder, root) => {
-  if (!folder || !root) return 0;
-  const rel = folder.startsWith(root + '/') ? folder.slice(root.length + 1) : folder;
-  return Math.max(0, rel.split('/').length - 1);
-};
-export const runObsidianAutoImport = async ({ silent = true } = {}) => {
-  const s = state.settings || {};
-  if (!isVaultAvailable()) return { ok: false, reason: 'no-vault' };
-  if (!state.vault?.path) return { ok: false, reason: 'no-vault' };
-  const root = (s.autoImportRoot || 'Projects').replace(/^\/+|\/+$/g, '');
-  const maxDepth = s.autoImportDepth ?? 1;
-  let scan;
-  try {
-    scan = await api.listProjects(root);
-  } catch (e) {
-    return { ok: false, reason: e.message };
-  }
-  const candidates = (scan.folders || [])
-    .filter(f => folderDepth(f.folder, root) <= maxDepth)
-    .filter(f => !state.projects.some(p => p.vaultFolder === f.folder));
-  if (!candidates.length) return { ok: true, projects: 0, tasks: 0, skipped: 0 };
-  // Map to API payload (preserve parent for hierarchy)
-  const items = candidates.map((f, i) => ({
-    folder: f.folder,
-    name: f.name,
-    color: f.color || PROJECT_COLORS[i % PROJECT_COLORS.length].value,
-    status: f.status,
-    health: f.health,
-    goal: f.goal,
-    description: f.description,
-    parent: f.parent || null,
-  }));
-  try {
-    const res = await api.importProjects(items);
-    const out = importProjectsFromVault(res.projects || []);
-    return { ok: true, ...out };
-  } catch (e) {
-    return { ok: false, reason: e.message };
-  }
-};
-
-// Wipe all tasks (both Tempo state AND each linked project's tasks/ folder in vault).
-export const removeAllTasks = ({ alsoVault = true } = {}) => {
-  // Snapshot of project folders to clear before we wipe state
-  const linked = state.projects.filter(p => p.vaultFolder).map(p => ({
-    folder: p.vaultFolder, name: p.name,
-  }));
+export const removeAllTasks = () => {
   const removed = state.tasks.length;
   mutate(s => {
     s.tasks = [];
     addActivity({ type: 'task.wipe', text: `Eliminó todas las tareas (${removed})` });
   });
-  if (alsoVault && state.vault?.path && isVaultAvailable()) {
-    // Push empty arrays to each linked project — server deletes orphan files
-    for (const l of linked) {
-      // Si falla, quedan archivos huérfanos en el vault que resucitan en el próximo import
-      api.syncTasks(l.folder, l.name, []).catch((e) => console.warn('[vault sync] no pude vaciar tasks/ de', l.name, e));
-    }
-  }
   return { removed };
-};
-
-// Pull-from-vault refresh: re-read each linked project's tasks/ folder and make
-// state.tasks match. Vault is treated as source of truth on this manual sync —
-// edits/deletes done directly in Obsidian land in Tempo. Pomodoro counts stick
-// because the file frontmatter carries the task id.
-export const refreshTasksFromVault = async () => {
-  if (!isVaultAvailable()) return { ok: false, reason: 'no-vault' };
-  if (!state.vault?.path) return { ok: false, reason: 'no-vault' };
-  const linked = state.projects.filter(p => p.vaultFolder);
-  if (!linked.length) return { ok: true, projects: 0, added: 0, removed: 0, updated: 0 };
-
-  let added = 0, removed = 0, updated = 0;
-  // Fetch in parallel
-  const results = await Promise.all(linked.map(async (p) => {
-    try {
-      const r = await api.listVaultTasks(p.vaultFolder);
-      return { project: p, tasks: r.tasks || [] };
-    } catch (e) {
-      return { project: p, error: e.message };
-    }
-  }));
-
-  mutate(s => {
-    for (const { project, tasks } of results) {
-      if (!tasks) continue;
-      // Existing in-state tasks for this project
-      const existing = s.tasks.filter(t => t.projectId === project.id);
-      const existingById = new Map(existing.filter(t => t.id).map(t => [t.id, t]));
-      const seenIds = new Set();
-
-      // Upsert from vault
-      for (const v of tasks) {
-        const id = v.id || uid();
-        seenIds.add(id);
-        const prev = existingById.get(id);
-        if (prev) {
-          const before = JSON.stringify(prev);
-          Object.assign(prev, {
-            text: v.text,
-            state: v.state || 'inbox',
-            priority: v.priority || 'med',
-            due: v.due || null,
-            followUpAt: v.followUpAt || null,
-            recurrence: v.recurrence || null,
-            pomodoros: v.pomodoros || 0,
-            pomodorosDone: v.pomodorosDone || prev.pomodorosDone || 0,
-            notes: v.notes || '',
-            comments: Array.isArray(v.comments) ? v.comments : (prev.comments || []),
-          });
-          if (JSON.stringify(prev) !== before) updated++;
-        } else {
-          s.tasks.push({
-            id,
-            text: v.text,
-            state: v.state || 'inbox',
-            projectId: project.id,
-            pomodoros: v.pomodoros || 0,
-            pomodorosDone: v.pomodorosDone || 0,
-            priority: v.priority || 'med',
-            due: v.due || null,
-            followUpAt: v.followUpAt || null,
-            recurrence: v.recurrence || null,
-            notes: v.notes || '',
-            tags: [],
-            subtasks: [],
-            comments: Array.isArray(v.comments) ? v.comments : [],
-            assignee: null,
-            createdAt: Date.now(),
-            order: Date.now(),
-          });
-          added++;
-        }
-      }
-      // Drop in-state tasks for this project that no longer have a vault file
-      const toDropIds = new Set(existing.filter(t => t.id && !seenIds.has(t.id)).map(t => t.id));
-      if (toDropIds.size) {
-        s.tasks = s.tasks.filter(t => !toDropIds.has(t.id));
-        removed += toDropIds.size;
-      }
-    }
-    addActivity({ type: 'vault.refresh', text: `Pull desde vault: +${added} / ~${updated} / -${removed}` });
-  });
-  return { ok: true, projects: linked.length, added, removed, updated };
-};
-
-// Delete every project linked to Obsidian, plus their tasks/blocks.
-// Use when the user wants to start the link from scratch.
-export const removeAllVaultLinkedProjects = () => {
-  const ids = state.projects.filter(p => !!p.vaultFolder).map(p => p.id);
-  mutate(s => {
-    s.projects = s.projects.filter(p => !p.vaultFolder);
-    s.tasks = s.tasks.filter(t => !ids.includes(t.projectId));
-    s.blocks = s.blocks.filter(b => !ids.includes(b.projectId));
-    addActivity({ type: 'project.unlink-all', text: `Eliminó ${ids.length} proyecto(s) vinculado(s) a Obsidian` });
-  });
-  return { removed: ids.length };
-};
-
-// Import a batch of projects (with their tasks) returned by the server's
-// /api/vault/import-projects endpoint. Skips projects whose vaultFolder is already linked.
-// Sorts by depth so parents land first, then resolves child parentId by parent folder.
-export const importProjectsFromVault = (incoming) => {
-  const created = { projects: 0, tasks: 0, skipped: 0 };
-  const sorted = incoming.slice().sort(
-    (a, b) => (a.folder || '').split('/').length - (b.folder || '').split('/').length);
-  mutate(s => {
-    for (const item of sorted) {
-      const folder = item.folder;
-      const existing = s.projects.find(p => p.vaultFolder === folder);
-      let project = existing;
-      // Resolve parentId from item.parent (folder path of parent project)
-      const parentProj = item.parent
-        ? s.projects.find(p => p.vaultFolder === item.parent)
-        : null;
-      if (!project) {
-        project = {
-          id: uid(),
-          name: item.meta?.name || item.name || 'Proyecto',
-          description: item.meta?.description || '',
-          goal: item.meta?.goal || '',
-          status: item.meta?.status || 'active',
-          health: item.meta?.health || 'on-track',
-          color: item.meta?.color || PROJECT_COLORS[0].value,
-          icon: '',
-          milestones: [],
-          vaultFolder: folder,
-          parentId: parentProj?.id || null,
-          createdAt: Date.now(),
-        };
-        s.projects.push(project);
-        created.projects++;
-        addActivity({
-          type: 'project.import',
-          text: `Importó **${project.name}** desde Obsidian`,
-          projectId: project.id,
-        });
-      } else {
-        // Backfill parentId on existing projects so re-imports rebuild hierarchy
-        if (parentProj && !project.parentId) project.parentId = parentProj.id;
-        created.skipped++;
-        // For already-linked projects, do NOT re-import tasks. Tempo is the source
-        // of truth from this point on; the tasks/ folder gets rewritten on every
-        // mutation. This way wiping tasks stays wiped across reimports.
-        continue;
-      }
-      // Tasks: only imported on first link (new projects)
-      for (const row of (item.tasks || [])) {
-        s.tasks.push({
-          id: uid(),
-          text: row.text,
-          state: row.state,
-          projectId: project.id,
-          pomodoros: row.pomodoros || 0,
-          pomodorosDone: 0,
-          priority: row.priority || 'med',
-          due: row.due || null,
-          createdAt: Date.now(),
-          order: Date.now(),
-        });
-        created.tasks++;
-      }
-    }
-  });
-  return created;
-};
-
-// Build the payload that gets written to <project>/tasks/ folder
-export const tasksForProject = (projectId) => {
-  return state.tasks
-    .filter(t => t.projectId === projectId)
-    .map(t => ({
-      id: t.id,
-      text: t.text,
-      state: t.state,
-      priority: t.priority || 'med',
-      due: t.due || null,
-      followUpAt: t.followUpAt || null,
-      recurrence: t.recurrence || null,
-      pomodoros: t.pomodoros || 0,
-      pomodorosDone: t.pomodorosDone || 0,
-      notes: t.notes || '',
-      comments: t.comments || [],
-      createdAt: t.createdAt,
-    }));
-};
-
-export const updateProject = (id, patch) => {
-  mutate(s => {
-    const p = s.projects.find(x => x.id === id);
-    if (!p) return;
-    const oldStatus = p.status;
-    const oldHealth = p.health;
-    Object.assign(p, patch, { updatedAt: Date.now() });
-    if (patch.status && patch.status !== oldStatus) {
-      addActivity({ type: 'project.status', text: `Cambió estado de **${p.name}** a ${p.status}`, projectId: id });
-    }
-    if (patch.health && patch.health !== oldHealth) {
-      addActivity({ type: 'project.health', text: `Salud de **${p.name}** ahora ${p.health}`, projectId: id });
-    }
-  });
-};
-
-export const deleteProject = (id) => {
-  mutate(s => {
-    const p = s.projects.find(x => x.id === id);
-    if (!p) return;
-    s.projects = s.projects.filter(x => x.id !== id);
-    s.tasks = s.tasks.filter(t => t.projectId !== id);
-    s.blocks = s.blocks.filter(b => b.projectId !== id);
-    addActivity({ type: 'project.delete', text: `Eliminó proyecto **${p.name}**` });
-  });
-};
-
-// ----- Vault auto-sync (per-project, debounced) -----
-const vaultSyncTimers = new Map();
-// Varias carpetas pueden fallar en ráfaga tras una edición: un solo toast cada 10s.
-let lastVaultSyncToast = 0;
-const scheduleVaultSync = (projectId) => {
-  // Sin vault disponible (deploy en la nube): skip silencioso — nada de toasts
-  // de error en cada mutación de tareas.
-  if (!isVaultAvailable()) return;
-  if (!projectId || !state.vault?.path) return;
-  const p = findProject(projectId);
-  if (!p?.vaultFolder) return;
-  if (vaultSyncTimers.has(projectId)) clearTimeout(vaultSyncTimers.get(projectId));
-  vaultSyncTimers.set(projectId, setTimeout(async () => {
-    vaultSyncTimers.delete(projectId);
-    try {
-      await api.syncTasks(p.vaultFolder, p.name, tasksForProject(projectId));
-    } catch (e) {
-      console.warn('[vault sync] failed for', p.name, e);
-      if (Date.now() - lastVaultSyncToast > 10_000) {
-        lastVaultSyncToast = Date.now();
-        toast(`No pude sincronizar "${p.name}" con el vault: ${e.message}`, 'error');
-      }
-    }
-  }, 1500));
 };
 
 // ----- Tasks -----
@@ -998,7 +661,6 @@ export const addTask = (data) => {
   mutate(s => { s.tasks.push(t); }, {
     activity: { type: 'task.create', text: `Nueva tarea: **${t.text || 'sin título'}**`, projectId: t.projectId, taskId: t.id },
   });
-  scheduleVaultSync(t.projectId);
   return t;
 };
 
@@ -1007,45 +669,36 @@ export const addTaskComment = (taskId, text) => {
   const trimmed = (text || '').trim();
   if (!trimmed) return null;
   let comment;
-  let projectId = null;
   mutate(s => {
     const t = s.tasks.find(x => x.id === taskId);
     if (!t) return;
     t.comments ||= [];
     comment = { id: uid(), ts: Date.now(), text: trimmed };
     t.comments.push(comment);
-    projectId = t.projectId;
     addActivity({
       type: 'task.comment',
       text: `Comentó **${(t.text || 'tarea').slice(0, 40)}**: ${trimmed.slice(0, 80)}`,
-      projectId, taskId,
+      projectId: t.projectId, taskId,
     });
   });
-  scheduleVaultSync(projectId);
   return comment;
 };
 
 export const deleteTaskComment = (taskId, commentId) => {
-  let projectId = null;
   mutate(s => {
     const t = s.tasks.find(x => x.id === taskId);
     if (!t) return;
     t.comments = (t.comments || []).filter(c => c.id !== commentId);
-    projectId = t.projectId;
   });
-  scheduleVaultSync(projectId);
 };
 
 export const updateTask = (id, patch) => {
-  let oldProjectId = null, newProjectId = null;
   let recurringClone = null;
   mutate(s => {
     const t = s.tasks.find(x => x.id === id);
     if (!t) return;
     const oldState = t.state;
-    oldProjectId = t.projectId;
     Object.assign(t, patch);
-    newProjectId = t.projectId;
     if (patch.state && patch.state !== oldState) {
       const stateLabel = TASK_STATES.find(x => x.id === patch.state)?.label || patch.state;
       addActivity({ type: 'task.state', text: `**${t.text || 'tarea'}** → ${stateLabel}`, projectId: t.projectId, taskId: id });
@@ -1077,22 +730,16 @@ export const updateTask = (id, patch) => {
     mutate(s => { s.tasks.push(recurringClone); }, {
       activity: { type: 'task.recurrence', text: `🔁 Próxima instancia de **${recurringClone.text}** para ${recurringClone.due}`, projectId: recurringClone.projectId, taskId: recurringClone.id },
     });
-    scheduleVaultSync(recurringClone.projectId);
   }
-  scheduleVaultSync(oldProjectId);
-  if (newProjectId && newProjectId !== oldProjectId) scheduleVaultSync(newProjectId);
 };
 
 export const deleteTask = (id) => {
-  let projectId = null;
   mutate(s => {
     const t = s.tasks.find(x => x.id === id);
     if (!t) return;
-    projectId = t.projectId;
     s.tasks = s.tasks.filter(x => x.id !== id);
     addActivity({ type: 'task.delete', text: `Eliminó tarea **${t.text || 'sin título'}**`, projectId: t.projectId });
   });
-  scheduleVaultSync(projectId);
 };
 
 // Clone a task into the same project. Subtasks are copied (with done reset).
@@ -1123,29 +770,24 @@ export const duplicateTask = (id, overrides = {}) => {
   mutate(s => { s.tasks.push(copy); }, {
     activity: { type: 'task.clone', text: `Clonó tarea **${copy.text}**`, projectId: copy.projectId, taskId: copy.id },
   });
-  scheduleVaultSync(copy.projectId);
   return copy;
 };
 
 // Bulk move every "done" task to an "archived" state (kept in state, hidden by board).
 // Returns the count moved. Activity log gets a single entry, not one per task.
-export const archiveDoneTasks = (projectId = null) => {
+export const archiveDoneTasks = () => {
   let count = 0;
-  const touched = new Set();
   mutate(s => {
     for (const t of s.tasks) {
       if (t.state !== 'done') continue;
-      if (projectId && t.projectId !== projectId) continue;
       t.state = 'archived';
       t.archivedAt = Date.now();
       count++;
-      if (t.projectId) touched.add(t.projectId);
     }
     if (count > 0) {
-      addActivity({ type: 'task.archive', text: `Archivó ${count} tarea(s) hechas`, projectId });
+      addActivity({ type: 'task.archive', text: `Archivó ${count} tarea(s) hechas` });
     }
   });
-  for (const pid of touched) scheduleVaultSync(pid);
   return count;
 };
 

@@ -1,17 +1,15 @@
 // reviewModal.js — cierre semanal. openReviewModal('week') es EL review de
-// Tempo: junta métricas de la semana, preguntas de reflexión y el status
-// markdown por cliente (proyecto raíz), y lo guarda en state.reviews — la
-// fuente de verdad. El vault es best-effort DESPUÉS del save: si no está
+// Tempo: junta métricas de la semana y preguntas de reflexión, y lo guarda en
+// state.reviews — la fuente de verdad. El vault es best-effort DESPUÉS del save: si no está
 // disponible (deploy en la nube) o falla, el cierre igual queda guardado.
 // Un argumento 'day' cae a 'week' (el cierre diario se unificó en el semanal);
 // la firma openReviewModal(mode) no cambia.
 
-import { state, findProject, mutate, addActivity, isVaultAvailable } from '../state.js';
+import { state, mutate, addActivity, isVaultAvailable } from '../state.js';
 import { api } from '../api.js';
 import { openModal, closeModal } from './modal.js';
 import { toast } from './toast.js';
 import { uid, todayKey, startOfWeek, addDays, minsBetween, minsToHrs, escapeHtml } from '../utils.js';
-import { generateStatusMarkdown } from './statusReport.js';
 
 let prefill = null;
 
@@ -44,8 +42,6 @@ const pomosInRange = (from, to) => {
     p.completedAt >= from.getTime() && p.completedAt <= to.getTime() && p.type !== 'break');
 };
 
-const projectName = (id) => findProject(id)?.name || '(sin proyecto)';
-
 const doneText = (d) =>
   d.task?.text || (d.activity.text || '').replace(/\*\*([^*]+)\*\*.*/, '$1');
 
@@ -70,20 +66,7 @@ const computeContext = () => {
   const pomos = pomosInRange(from, to);
   const totalMins = blocks.reduce((s, b) => s + minsBetween(b.start, b.end), 0);
 
-  // minutos por proyecto
-  const byProj = {};
-  for (const b of blocks) {
-    if (!b.projectId) continue;
-    byProj[b.projectId] = (byProj[b.projectId] || 0) + minsBetween(b.start, b.end);
-  }
-
-  // Status por cliente = un markdown por proyecto raíz activo
-  const roots = (state.projects || []).filter(p => !p.parentId && p.status !== 'archived');
-  const statusByProject = roots.map(p => ({
-    id: p.id, name: p.name, md: generateStatusMarkdown(p, 7),
-  }));
-
-  return { from, to, weekOf, label, fileName, headerTitle, done, blocks, pomos, totalMins, byProj, statusByProject };
+  return { from, to, weekOf, label, fileName, headerTitle, done, blocks, pomos, totalMins };
 };
 
 const renderBody = () => {
@@ -94,32 +77,10 @@ const renderBody = () => {
 
   const existing = (state.reviews || []).find(r => r.weekOf === ctx.weekOf);
 
-  const projectBreakdown = Object.entries(ctx.byProj)
-    .sort((a, b) => b[1] - a[1])
-    .map(([pid, mins]) => `<li><strong>${escapeHtml(projectName(pid))}</strong> — ${minsToHrs(mins)}</li>`)
-    .join('') || '<li class="muted">Sin tiempo trackeado.</li>';
-
   const doneList = ctx.done.length
     ? ctx.done.map(d => `
-        <li>
-          ${escapeHtml(doneText(d))}
-          ${d.task?.projectId ? ` · <span class="muted">${escapeHtml(projectName(d.task.projectId))}</span>` : ''}
-        </li>`).join('')
+        <li>${escapeHtml(doneText(d))}</li>`).join('')
     : '<li class="muted">Nada terminado en este período.</li>';
-
-  const statusSection = ctx.statusByProject.length ? `
-    <div style="margin-top:14px">
-      <div class="review-label" style="margin-bottom:6px">Status por cliente</div>
-      <div class="muted text-xs" style="margin-bottom:8px">Markdown listo para pegar en Slack/mail. Se guarda con el cierre.</div>
-      ${ctx.statusByProject.map((sp, i) => `
-        <details style="margin-bottom:8px">
-          <summary style="cursor:pointer;padding:6px 0">${escapeHtml(sp.name)}</summary>
-          <textarea class="textarea mono" id="rv-sr-md-${i}" readonly
-            style="width:100%;min-height:160px;font-size:11.5px;line-height:1.45;margin-top:4px">${escapeHtml(sp.md)}</textarea>
-          <button class="btn btn-secondary btn-sm" data-sr-copy="${i}" style="margin-top:6px">📋 Copiar</button>
-        </details>
-      `).join('')}
-    </div>` : '';
 
   body.innerHTML = `
     ${existing ? `<div class="muted text-xs" style="margin-bottom:8px">✓ Esta semana ya tiene un cierre — guardar lo actualiza.</div>` : ''}
@@ -129,8 +90,11 @@ const renderBody = () => {
         <ul class="review-list">${doneList}</ul>
       </div>
       <div class="review-section">
-        <div class="review-label">Tiempo · ${minsToHrs(ctx.totalMins) || '0'}${ctx.pomos.length ? ' · ' + ctx.pomos.length + ' 🍅' : ''}</div>
-        <ul class="review-list">${projectBreakdown}</ul>
+        <div class="review-label">Tiempo</div>
+        <ul class="review-list">
+          <li><strong>${minsToHrs(ctx.totalMins) || '0'}</strong> en ${ctx.blocks.length} bloque${ctx.blocks.length === 1 ? '' : 's'}</li>
+          <li><strong>${ctx.pomos.length}</strong> pomodoro${ctx.pomos.length === 1 ? '' : 's'}</li>
+        </ul>
       </div>
     </div>
 
@@ -147,24 +111,10 @@ const renderBody = () => {
       <textarea class="textarea" id="rv-plan" placeholder="Top 3-5 prioridades para la semana que viene" style="min-height:80px">${escapeHtml(existing?.answers?.plan || '')}</textarea>
     </div>
 
-    ${statusSection}
-
     ${isVaultAvailable() && state.vault?.path
       ? `<div class="muted text-xs" style="margin-top:10px">Se guarda en Tempo y, de yapa, en <code>${escapeHtml(ctx.fileName)}</code> de tu vault.</div>`
       : `<div class="muted text-xs" style="margin-top:10px">Se guarda en Tempo. El vault vive en tu Mac — se sincroniza cuando entrés desde ahí.</div>`}
   `;
-
-  body.querySelectorAll('[data-sr-copy]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const i = btn.dataset.srCopy;
-      const ta = document.getElementById(`rv-sr-md-${i}`);
-      if (!ta) return;
-      try {
-        await navigator.clipboard.writeText(ta.value);
-        toast('Copiado al portapapeles', 'success');
-      } catch { toast('No pude copiar (permiso del browser)', 'error'); }
-    });
-  });
 };
 
 const composeMarkdown = (ctx, answers) => {
@@ -175,8 +125,7 @@ const composeMarkdown = (ctx, answers) => {
   lines.push('## Hecho\n');
   if (ctx.done.length) {
     for (const d of ctx.done) {
-      const proj = d.task?.projectId ? ` _(${projectName(d.task.projectId)})_` : '';
-      lines.push(`- ${doneText(d)}${proj}`);
+      lines.push(`- ${doneText(d)}`);
     }
   } else {
     lines.push('_(nada terminado)_');
@@ -185,27 +134,9 @@ const composeMarkdown = (ctx, answers) => {
 
   const totalH = minsToHrs(ctx.totalMins) || '0';
   lines.push(`## Tiempo · ${totalH}${ctx.pomos.length ? ' · ' + ctx.pomos.length + ' 🍅' : ''}\n`);
-  const sortedProj = Object.entries(ctx.byProj).sort((a, b) => b[1] - a[1]);
-  if (sortedProj.length) {
-    for (const [pid, mins] of sortedProj) {
-      lines.push(`- **${projectName(pid)}** — ${minsToHrs(mins)}`);
-    }
-  } else {
-    lines.push('_(sin tiempo trackeado)_');
-  }
-  lines.push('');
-
   if (answers.good) { lines.push('## Lo que funcionó\n'); lines.push(answers.good, ''); }
   if (answers.bad) { lines.push('## Lo que no funcionó\n'); lines.push(answers.bad, ''); }
   if (answers.plan) { lines.push('## Plan próxima semana\n'); lines.push(answers.plan, ''); }
-
-  if (ctx.statusByProject.length) {
-    lines.push('---\n');
-    lines.push('# Status por cliente\n');
-    for (const sp of ctx.statusByProject) {
-      lines.push(sp.md, '', '---', '');
-    }
-  }
 
   return lines.join('\n');
 };
@@ -227,21 +158,15 @@ export const initReviewModal = () => {
       plan: document.getElementById('rv-plan')?.value || '',
     };
 
-    const statusMarkdown = ctx.statusByProject.map(sp => sp.md).join('\n\n---\n\n');
     const review = {
       id: uid(),
       weekOf: ctx.weekOf,
       done: ctx.done.map(d => ({
         taskId: d.task?.id || d.activity.taskId || null,
         text: doneText(d),
-        project: d.task?.projectId ? projectName(d.task.projectId) : null,
       })),
-      // horas decimales por proyecto (nombre → horas), redondeadas a 0.1
-      hoursByProject: Object.fromEntries(Object.entries(ctx.byProj)
-        .map(([pid, mins]) => [projectName(pid), Math.round((mins / 60) * 10) / 10])),
       totalMins: ctx.totalMins,
       answers,
-      statusMarkdown,
       createdAt: Date.now(),
     };
 

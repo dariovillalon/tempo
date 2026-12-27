@@ -1,7 +1,7 @@
-// taskModal.js — create/edit task with project + optional subproject
+// taskModal.js — create/edit task
 
 import {
-  state, addTask, updateTask, deleteTask, duplicateTask, TASK_STATES, findProject,
+  state, addTask, updateTask, deleteTask, duplicateTask, TASK_STATES,
   addTaskComment, deleteTaskComment, getAssignees,
 } from '../state.js';
 import { openModal, closeModal } from './modal.js';
@@ -14,13 +14,7 @@ let editingId = null;
 // Local working copy of subtasks for the modal session — flushed on save.
 let pendingSubs = [];
 
-const rootProjects = () =>
-  state.projects.filter(p => p.status !== 'archived' && !p.parentId);
-
-const subprojectsOf = (parentId) =>
-  state.projects.filter(p => p.status !== 'archived' && p.parentId === parentId);
-
-const fillStateAndProjectSel = (selectedProjectId, currentState) => {
+const fillStateSel = (currentState) => {
   const stateSel = document.getElementById('task-state');
   stateSel.innerHTML = TASK_STATES.map(s => `<option value="${s.id}">${s.label}</option>`).join('');
   // 'archived' no está en TASK_STATES (archiveDoneTasks lo asigna directo).
@@ -31,52 +25,13 @@ const fillStateAndProjectSel = (selectedProjectId, currentState) => {
   if (currentState === 'archived') {
     stateSel.insertAdjacentHTML('beforeend', '<option value="archived">Archivada</option>');
   }
-
-  const projSel = document.getElementById('task-project');
-  projSel.innerHTML = '<option value="">— sin proyecto —</option>' +
-    rootProjects().map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
-  projSel.value = selectedProjectId || '';
-};
-
-// Render the subproject select for the chosen parent. Hides field when parent has no children.
-const refreshSubprojectSel = (parentId, selectedSubId) => {
-  const wrap = document.getElementById('task-subproject-field');
-  const sel = document.getElementById('task-subproject');
-  if (!parentId) {
-    wrap.style.display = 'none';
-    sel.innerHTML = '';
-    return;
-  }
-  const subs = subprojectsOf(parentId);
-  if (!subs.length) {
-    wrap.style.display = 'none';
-    sel.innerHTML = '';
-    return;
-  }
-  wrap.style.display = '';
-  sel.innerHTML = '<option value="">— ninguno —</option>' +
-    subs.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
-  sel.value = selectedSubId || '';
-};
-
-// Resolve a stored projectId to (rootId, subId). If the project IS a root, sub is null.
-// If it's a subproject, root = its parent.
-const resolveProjectPair = (projectId) => {
-  if (!projectId) return { rootId: '', subId: '' };
-  const p = findProject(projectId);
-  if (!p) return { rootId: '', subId: '' };
-  if (p.parentId) return { rootId: p.parentId, subId: p.id };
-  return { rootId: p.id, subId: '' };
 };
 
 export const openTaskModal = (data = {}) => {
   editingId = data.id || null;
   const t = editingId ? state.tasks.find(x => x.id === editingId) : null;
-  const projectId = t?.projectId || data.projectId || '';
-  const { rootId, subId } = resolveProjectPair(projectId);
 
-  fillStateAndProjectSel(rootId, t?.state);
-  refreshSubprojectSel(rootId, subId);
+  fillStateSel(t?.state);
 
   document.getElementById('task-modal-title').textContent = t ? 'Editar tarea' : 'Nueva tarea';
   document.getElementById('task-text').value = t?.text || data.text || '';
@@ -189,22 +144,13 @@ const renderComments = (t) => {
 };
 
 export const initTaskModal = () => {
-  // When the project (root) changes, refresh the subproject select.
-  document.getElementById('task-project').addEventListener('change', (e) => {
-    refreshSubprojectSel(e.target.value, '');
-  });
-
   document.getElementById('task-save').addEventListener('click', () => {
-    const root = document.getElementById('task-project').value || null;
-    const sub = document.getElementById('task-subproject').value || null;
     // Guardia defensiva: si el <select> quedó sin selección (value ''), caer
     // al estado previo de la tarea (o 'inbox') en vez de corromperla con ''.
     const prevTask = editingId ? state.tasks.find(x => x.id === editingId) : null;
     const data = {
       text: document.getElementById('task-text').value.trim(),
       state: document.getElementById('task-state').value || prevTask?.state || 'inbox',
-      // If a subproject is chosen, the task lives under it; otherwise under the root.
-      projectId: sub || root,
       pomodoros: Number(document.getElementById('task-pomodoros').value) || 0,
       priority: document.getElementById('task-priority').value,
       due: document.getElementById('task-due').value || null,
@@ -238,14 +184,11 @@ export const initTaskModal = () => {
   document.getElementById('task-clone').addEventListener('click', () => {
     if (!editingId) return;
     // Persist any in-modal edits to the original before cloning so the clone reflects them.
-    const root = document.getElementById('task-project').value || null;
-    const sub = document.getElementById('task-subproject').value || null;
     updateTask(editingId, {
       text: document.getElementById('task-text').value.trim() || undefined,
       notes: document.getElementById('task-notes').value || '',
       tags: parseTags(document.getElementById('task-tags').value),
       subtasks: pendingSubs.filter(s => (s.text || '').trim()).map(s => ({ id: s.id, text: s.text.trim(), done: !!s.done })),
-      projectId: sub || root,
       priority: document.getElementById('task-priority').value,
       due: document.getElementById('task-due').value || null,
       followUpAt: document.getElementById('task-followup').value || null,

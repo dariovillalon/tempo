@@ -1,17 +1,14 @@
 // app.js — bootstrap: load state, wire chrome, mount router
 
 import { api } from './api.js';
-import { state, initState, subscribe, getSaveStatus, runObsidianAutoImport, refreshTasksFromVault, reloadState, isVaultAvailable } from './state.js';
+import { state, initState, subscribe, getSaveStatus, reloadState } from './state.js';
 import { router, initialRoute } from './router.js';
-import { todayKey, fmtDate, escapeHtml } from './utils.js';
+import { fmtDate } from './utils.js';
 import { initModals } from './components/modal.js';
 import { initBlockModal } from './components/blockModal.js';
 import { initTaskModal } from './components/taskModal.js';
-import { initProjectModal, renderSidebarProjects } from './components/projectModal.js';
 import { initVaultModal } from './components/vaultModal.js';
 import { initQuickCapture } from './components/quickCapture.js';
-import { initImportModal } from './components/importModal.js';
-import { initVaultFolderPicker } from './components/vaultFolderPicker.js';
 import { initReviewModal } from './components/reviewModal.js';
 import { initFocusMode } from './components/focusMode.js';
 import { startNotifications, requestNotifPermission } from './notifications.js';
@@ -20,29 +17,15 @@ import { toast } from './components/toast.js';
 import { openTaskModal } from './components/taskModal.js';
 import { applyTheme } from './theme.js';
 
+// Vistas que no se redibujan cuando cambia el estado: el pomodoro lleva su propio reloj
+// y Obsidian no depende del estado (redibujar perdería el scroll de la nota y el grafo).
+const STATELESS = new Set(['pomodoro', 'obsidian']);
+
 const wireSidebar = () => {
   document.querySelectorAll('.nav-btn[data-route]').forEach(btn => {
     btn.addEventListener('click', () => router.go(btn.dataset.route));
   });
   document.getElementById('pom-mini').addEventListener('click', () => router.go('pomodoro'));
-
-  // Topbar refresh: re-read tasks/ folder from each linked project (vault wins).
-  const refreshBtn = document.getElementById('vault-refresh-btn');
-  if (refreshBtn) refreshBtn.addEventListener('click', async () => {
-    if (!isVaultAvailable()) return; // botón oculto en la nube; doble seguro
-    if (!state.vault?.path) { toast('Sin vault conectado', 'info'); return; }
-    refreshBtn.classList.add('spinning');
-    try {
-      const r = await refreshTasksFromVault();
-      if (r.ok) {
-        toast(`Sync: +${r.added || 0} · ~${r.updated || 0} · -${r.removed || 0}`, 'success');
-        router.refresh();
-      } else {
-        toast('Error: ' + (r.reason || 'desconocido'), 'error');
-      }
-    } catch (e) { toast('Error: ' + e.message, 'error'); }
-    finally { refreshBtn.classList.remove('spinning'); }
-  });
 };
 
 const updateChrome = () => {
@@ -65,30 +48,9 @@ const updateChrome = () => {
     const n = state.tasks.filter(t => t.state !== 'done').length;
     badge.textContent = String(n);
   }
-
-  // Projects sidebar
-  renderSidebarProjects();
-};
-
-// Escapar el HTML crudo embebido en markdown antes de renderizarlo (notas del
-// vault y notas de proyecto usan window.marked.parse sobre archivos .md que
-// pueden traer <script>/<img onerror=...> pegados de la web). Central: cubre
-// los call sites de notes.js y project.js sin tocarlos.
-const hardenMarked = () => {
-  if (!window.marked?.use) return;
-  window.marked.use({
-    renderer: {
-      // marked v12+ pasa un token ({ text }); versiones viejas pasan un string.
-      html(token) {
-        const raw = typeof token === 'string' ? token : (token?.text ?? '');
-        return escapeHtml(raw);
-      },
-    },
-  });
 };
 
 const main = async () => {
-  hardenMarked();
   try {
     await initState();
   } catch (e) {
@@ -105,15 +67,6 @@ const main = async () => {
   // Apply persisted theme
   applyTheme(state.settings?.theme || 'dark');
 
-  // Sin vault disponible (deploy en la nube): esconder el refresh del topbar y
-  // el botón Notas del nav. El markup queda — solo se oculta vía JS.
-  if (!isVaultAvailable()) {
-    const rb = document.getElementById('vault-refresh-btn');
-    if (rb) rb.style.display = 'none';
-    const notesBtn = document.querySelector('.nav-btn[data-route="notes"]');
-    if (notesBtn) notesBtn.style.display = 'none';
-  }
-
   // Initial chrome
   updateChrome();
 
@@ -121,11 +74,8 @@ const main = async () => {
   initModals();
   initBlockModal();
   initTaskModal();
-  initProjectModal();
   initVaultModal();
   initQuickCapture();
-  initImportModal();
-  initVaultFolderPicker();
   initReviewModal();
   initFocusMode();
 
@@ -146,17 +96,6 @@ const main = async () => {
   // Initial route
   router.go(initialRoute());
 
-  // Auto-import Obsidian projects (silent, idempotent) every time the app boots.
-  // Picks up new folders in <vault>/<root>/ down to settings.autoImportDepth.
-  if (isVaultAvailable() && state.vault?.path && state.settings?.autoImportObsidian !== false) {
-    runObsidianAutoImport({ silent: true }).then(res => {
-      if (res?.ok && res.projects > 0) {
-        toast(`Importé ${res.projects} proyecto(s) nuevo(s) de Obsidian`, 'success');
-        router.refresh();
-      }
-    }).catch((e) => console.warn('[auto-import] falló el auto-import de Obsidian', e));
-  }
-
   // Re-render the current view when state changes happen.
   // Defer to a task so handlers that mutate then close a modal still trigger a refresh.
   let refreshScheduled = false;
@@ -169,7 +108,7 @@ const main = async () => {
       if (document.body.classList.contains('todo-dragging')) { setTimeout(run, 150); return; }
       refreshScheduled = false;
       const view = router.current().split('/')[0];
-      if (!view || view === 'pomodoro') return;
+      if (!view || STATELESS.has(view)) return;
       if (document.querySelector('.modal-backdrop.open')) return;
       // Preservar el scroll: re-renderizar reemplaza el HTML y, sin esto, la
       // página salta arriba cada vez que tocás un check.
@@ -194,7 +133,7 @@ const main = async () => {
   let gTimer = null;
   const G_MAP = {
     t: 'today', d: 'dashboard', c: 'calendar', b: 'board',
-    p: 'pomodoro', n: 'notes', w: 'whiteboard', s: 'settings',
+    p: 'pomodoro', o: 'obsidian', n: 'obsidian', w: 'whiteboard', s: 'settings',
     f: 'fitness', m: 'mytime',
   };
   document.addEventListener('keydown', (e) => {
@@ -226,7 +165,7 @@ const main = async () => {
     }
     if (e.key === '?') {
       e.preventDefault();
-      toast('g+t/d/c/b/p/n/w/s · n nueva tarea · pizarra: V/S/R/O/T/C/A y ⌘Z deshacer · ⌘K búsqueda', 'info');
+      toast('g y después: t Hoy, c Agenda, b Board, p Pomodoro, o Obsidian, f Fitness · n nueva tarea · pizarra: V/S/R/O/T/C/A y ⌘Z deshacer · ⌘K búsqueda', 'info');
     }
   });
 
@@ -243,7 +182,7 @@ const main = async () => {
     // Si empezó un arrastre mientras llegaba el estado, el refresh diferido del subscribe redibuja al soltar
     if (ok && !document.querySelector('.modal-backdrop.open') && !document.body.classList.contains('todo-dragging')) {
       const view = router.current().split('/')[0];
-      if (view !== 'pomodoro') router.refresh();
+      if (!STATELESS.has(view)) router.refresh();
     }
   };
   window.addEventListener('focus', resync);

@@ -1,12 +1,12 @@
 // focusMode.js — distraction-free overlay tied to a task + the pomodoro timer.
 // Reads timer state from the pomodoro module (no second timer instance).
 
-import { state, findProject, updateTask, addTaskComment, deleteTaskComment } from '../state.js';
+import { state, updateTask, addTaskComment, deleteTaskComment } from '../state.js';
 import { startPomodoroForTask, getTimerState, toggleTimer, skipTimer } from '../views/pomodoro.js';
 import { escapeHtml } from '../utils.js';
 import { toast } from './toast.js';
 
-let overlay, projectEl, taskEl, timeEl, modeEl, toggleBtn, skipBtn, doneBtn, exitBtn;
+let overlay, taskEl, timeEl, modeEl, toggleBtn, skipBtn, doneBtn, exitBtn;
 let commentNewEl, commentAddBtn, commentListEl;
 let activeTaskId = null;
 let tickHandle = null;
@@ -58,7 +58,7 @@ const render = () => {
   if (!overlay?.classList.contains('open')) return;
   const t = getTimerState();
   timeEl.textContent = fmt(t.remainingMs);
-  modeEl.textContent = t.mode === 'focus' ? 'Foco' : (t.mode === 'long' ? 'Break largo' : 'Break corto');
+  modeEl.textContent = t.mode === 'focus' ? 'Foco' : (t.mode === 'long' ? 'Pausa larga' : 'Pausa corta');
   toggleBtn.textContent = t.running ? 'Pausar' : 'Iniciar';
   overlay.classList.toggle('break', t.mode !== 'focus');
 };
@@ -74,9 +74,6 @@ export const enterFocusMode = (taskId) => {
     updateTask(taskId, { state: 'doing' });
   }
 
-  const proj = findProject(task.projectId);
-  projectEl.textContent = proj ? proj.name : '';
-  projectEl.style.color = proj?.color || 'var(--text-3)';
   taskEl.textContent = task.text || 'Sin título';
 
   // Start (or just retarget) the pomodoro for this task.
@@ -106,7 +103,6 @@ export const exitFocusMode = () => {
 export const initFocusMode = () => {
   overlay = document.getElementById('focus-overlay');
   if (!overlay) return;
-  projectEl = document.getElementById('focus-project');
   taskEl = document.getElementById('focus-task');
   timeEl = document.getElementById('focus-time');
   modeEl = document.getElementById('focus-mode');

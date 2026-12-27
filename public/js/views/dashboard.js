@@ -1,50 +1,21 @@
 // dashboard.js — executive cockpit. Designed to surface things you can't see in
 // the sidebar/today/board: weekly metrics, what needs attention, upcoming meetings,
-// what got done, and per-root-project KPIs.
+// and what got done.
 
-import { state, findProject, updateTask } from '../state.js';
+import { state } from '../state.js';
 import { api } from '../api.js';
 import {
   todayKey, addDays, dayName, minsBetween, minsToHrs, relTime, escapeHtml, pad, pomodoroStreak,
   startOfWeek,
 } from '../utils.js';
 import { router } from '../router.js';
-import { openProjectModal } from '../components/projectModal.js';
-import { openImportModal } from '../components/importModal.js';
 import { openTaskModal } from '../components/taskModal.js';
 import { openReviewModal } from '../components/reviewModal.js';
 
 let weekMeetingsCache = { weekKey: null, events: [] };
 
-const STATUS_LABEL = { active: 'Activo', paused: 'Pausado', done: 'Terminado', archived: 'Archivado' };
-const HEALTH_LABEL = { 'on-track': 'En curso', 'at-risk': 'En riesgo', 'blocked': 'Bloqueado' };
-
-// Collect a project plus all descendants — used to roll up subproject metrics into root.
-const allDescendantIds = (rootId) => {
-  const out = new Set([rootId]);
-  const walk = (pid) => {
-    for (const c of state.projects.filter(p => p.parentId === pid)) {
-      out.add(c.id); walk(c.id);
-    }
-  };
-  walk(rootId);
-  return out;
-};
-
-const STALE_DAYS = 7;
-const isStale = (project) => {
-  const ids = allDescendantIds(project.id);
-  // last activity for this project or any descendant
-  const last = (state.activity || []).find(a => ids.has(a.projectId));
-  const lastBlock = state.blocks.filter(b => ids.has(b.projectId))
-    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
-  const ts = Math.max(
-    last?.ts || 0,
-    lastBlock ? new Date(lastBlock.date + 'T' + (lastBlock.start || '00:00')).getTime() : 0,
-  );
-  if (!ts) return true; // never touched
-  return (Date.now() - ts) > STALE_DAYS * 86400_000;
-};
+// La actividad se guarda con **negrita** de Markdown
+const activityHtml = (text = '') => escapeHtml(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
 export const renderDashboard = (root) => {
   const today = new Date();
@@ -84,37 +55,17 @@ export const renderDashboard = (root) => {
     return !last || (Date.now() - last.ts) > 3 * 86400_000;
   }).length;
 
-  // ---- Per-root-project rollup ----
-  const roots = state.projects.filter(p => !p.parentId && p.status !== 'archived');
-  const rootStats = roots.map(p => {
-    const ids = allDescendantIds(p.id);
-    const tasks = state.tasks.filter(t => ids.has(t.projectId));
-    const done = tasks.filter(t => t.state === 'done').length;
-    const open = tasks.length - done;
-    const overdueP = tasks.filter(t => t.state !== 'done' && t.due && t.due < tk).length;
-    const blocks = weekBlocks.filter(b => ids.has(b.projectId));
-    const weekMinsP = blocks.reduce((s, b) => s + minsBetween(b.start, b.end), 0);
-    const stale = isStale(p);
-    return { p, tasks: tasks.length, done, open, overdueP, weekMinsP, stale, ids };
-  });
-  const stalePCount = rootStats.filter(s => s.stale).length;
-
   // ---- Per-day minutes for the chart ----
   const dayMins = dayKeys.map(k => weekBlocks
     .filter(b => b.date === k).reduce((s, b) => s + minsBetween(b.start, b.end), 0));
   const maxDayMin = Math.max(1, ...dayMins);
-
-  // ---- Project breakdown (week minutes per ROOT, rolling up children) ----
-  const projTimeRoot = {};
-  for (const r of rootStats) projTimeRoot[r.p.id] = r.weekMinsP;
 
   // ---- Build attention items only when nonzero ----
   const attention = [];
   if (inboxCount)         attention.push({ kind: 'inbox',    count: inboxCount,         label: `${inboxCount} en Inbox sin asignar`,   action: () => router.go('board') });
   if (overdueFollowUps)   attention.push({ kind: 'followup', count: overdueFollowUps,   label: `${overdueFollowUps} seguimiento(s) pendiente(s)`, action: () => router.go('today') });
   if (overdueTasks)       attention.push({ kind: 'overdue',  count: overdueTasks,       label: `${overdueTasks} tarea(s) vencida(s)`,  action: () => router.go('today') });
-  if (stuckDoing)         attention.push({ kind: 'stuck',    count: stuckDoing,         label: `${stuckDoing} en doing sin movimiento (3d+)`, action: () => router.go('board') });
-  if (stalePCount)        attention.push({ kind: 'stale',    count: stalePCount,        label: `${stalePCount} proyecto(s) sin actividad ${STALE_DAYS}d+` });
+  if (stuckDoing)         attention.push({ kind: 'stuck',    count: stuckDoing,         label: `${stuckDoing} en curso sin movimiento (3 días o más)`, action: () => router.go('board') });
 
   // ---- Weekly review status (¿ya se cerró esta semana?) ----
   // Misma ancla que reviewModal: un lunes, "la semana" es la que acaba de terminar.
@@ -128,9 +79,7 @@ export const renderDashboard = (root) => {
       <h2>Dashboard</h2>
       <div class="view-h-actions">
         <button class="btn btn-ghost" id="dash-weekly-review" title="Cerrar la semana — guarda la review en Tempo">📝 Cerrar semana</button>
-        ${weekClosed ? '<span class="muted text-xs" style="align-self:center;white-space:nowrap;color:var(--green)">✓ semana cerrada</span>' : ''}
-        <button class="btn btn-ghost" id="dash-import-projects" title="Importar carpetas de Obsidian como proyectos">↓ Importar</button>
-        <button class="btn btn-secondary" id="dash-add-project">+ Nuevo proyecto</button>
+        ${weekClosed ? '<span class="muted text-xs" style="align-self:center;white-space:nowrap;color:var(--green-text)">✓ semana cerrada</span>' : ''}
       </div>
     </div>
 
@@ -187,21 +136,6 @@ export const renderDashboard = (root) => {
     `}
 
     <div class="dash-grid" style="margin-top:14px">
-      <!-- Project portfolio: only ROOTS with real KPIs -->
-      <div class="dash-cell">
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">Proyectos · raíces</div>
-            <div class="card-sub">${roots.length} activo(s) · subproyectos en sidebar</div>
-          </div>
-          ${roots.length === 0
-            ? `<div class="empty" style="padding:14px">Sin proyectos. Tocá <strong>Importar</strong>.</div>`
-            : `<div class="root-grid">
-                ${rootStats.map(s => renderRootCard(s)).join('')}
-              </div>`}
-        </div>
-      </div>
-
       <div class="dash-cell col-8">
         <div class="card">
           <div class="card-header">
@@ -218,12 +152,11 @@ export const renderDashboard = (root) => {
               return `
                 <div class="bar-wrap" title="${k}: ${minsToHrs(m) || '0'}">
                   <div class="bar ${m > 0 ? 'has-time' : ''}" style="height:${h}px;${isToday ? 'background:var(--accent)' : ''}"></div>
-                  <div class="label" style="${isToday ? 'color:var(--accent);font-weight:600' : ''}">${dayName(addDays(today, -(6 - i)), true)}</div>
+                  <div class="label" style="${isToday ? 'color:var(--accent-text);font-weight:600' : ''}">${dayName(addDays(today, -(6 - i)), true)}</div>
                 </div>
               `;
             }).join('')}
           </div>
-          ${renderProjectBreakdownByRoot(rootStats)}
         </div>
 
         <div class="card" style="margin-top:14px" id="upcoming-meetings-card">
@@ -246,7 +179,7 @@ export const renderDashboard = (root) => {
                 ${doneThisWeek.slice(0, 12).map(a => `
                   <div class="activity-item">
                     <div class="when">${relTime(a.ts)}</div>
-                    <div class="text">${escapeHtml(a.text || '')}</div>
+                    <div class="text">${activityHtml(a.text)}</div>
                   </div>`).join('')}
               </div>`}
         </div>
@@ -257,7 +190,7 @@ export const renderDashboard = (root) => {
             ${(state.activity || []).slice(0, 16).map(a => `
               <div class="activity-item">
                 <div class="when">${relTime(a.ts)}</div>
-                <div class="text">${escapeHtml(a.text || '')}</div>
+                <div class="text">${activityHtml(a.text)}</div>
               </div>`).join('') || '<div class="muted text-sm" style="padding:8px 4px">Sin actividad.</div>'}
           </div>
         </div>
@@ -266,17 +199,7 @@ export const renderDashboard = (root) => {
   `;
 
   // Wire actions
-  root.querySelector('#dash-add-project').addEventListener('click', () => openProjectModal());
-  root.querySelector('#dash-import-projects').addEventListener('click', () => openImportModal());
   root.querySelector('#dash-weekly-review').addEventListener('click', () => openReviewModal('week'));
-  root.querySelectorAll('.proj-card').forEach(c => {
-    c.addEventListener('click', (e) => {
-      if (e.target.closest('[data-edit]')) return;
-      router.go(`project/${c.dataset.id}`);
-    });
-    const eb = c.querySelector('[data-edit]');
-    if (eb) eb.addEventListener('click', (e) => { e.stopPropagation(); openProjectModal(c.dataset.id); });
-  });
   root.querySelectorAll('.attention-pill[data-att]').forEach(node => {
     const i = Number(node.dataset.att);
     if (attention[i]?.action) node.addEventListener('click', attention[i].action);
@@ -284,52 +207,6 @@ export const renderDashboard = (root) => {
 
   // Async-load meetings
   loadUpcomingMeetings(root);
-};
-
-const renderRootCard = ({ p, tasks, done, open, overdueP, weekMinsP, stale }) => {
-  const pct = tasks ? Math.round((done / tasks) * 100) : 0;
-  return `
-    <div class="proj-card" data-id="${p.id}" style="border-left-color:${escapeHtml(p.color)}">
-      <div class="proj-card-head">
-        <span class="dot" style="background:${escapeHtml(p.color)}"></span>
-        <span class="name">${escapeHtml(p.name)}</span>
-        ${stale ? '<span class="pill" style="background:var(--orange-soft);color:var(--orange);font-size:9.5px">stale</span>' : ''}
-        <button class="btn-icon" data-edit title="Editar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        </button>
-      </div>
-      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:${escapeHtml(p.color)}"></div></div>
-      <div class="root-card-stats">
-        <div><strong>${open}</strong><span>open</span></div>
-        <div><strong>${done}</strong><span>done</span></div>
-        ${overdueP ? `<div style="color:var(--red)"><strong>${overdueP}</strong><span>vencidas</span></div>` : ''}
-        <div style="margin-left:auto"><strong>${minsToHrs(weekMinsP) || '0'}</strong><span>esta sem.</span></div>
-      </div>
-    </div>
-  `;
-};
-
-const renderProjectBreakdownByRoot = (rootStats) => {
-  const entries = rootStats.filter(s => s.weekMinsP > 0).sort((a, b) => b.weekMinsP - a.weekMinsP);
-  if (!entries.length) return '';
-  const max = Math.max(...entries.map(s => s.weekMinsP));
-  return `
-    <div class="divider"></div>
-    <div class="card-title" style="margin-bottom:10px">Distribución por proyecto</div>
-    <div class="proj-breakdown">
-      ${entries.map(s => {
-        const pct = (s.weekMinsP / max) * 100;
-        return `
-          <div class="breakdown-row">
-            <span class="dot" style="width:8px;height:8px;border-radius:50%;background:${escapeHtml(s.p.color)}"></span>
-            <span class="name">${escapeHtml(s.p.name)}</span>
-            <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${escapeHtml(s.p.color)}"></div></div>
-            <span class="val">${minsToHrs(s.weekMinsP)}</span>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
 };
 
 const loadUpcomingMeetings = async (root) => {
@@ -380,6 +257,6 @@ const loadUpcomingMeetings = async (root) => {
     `;
   } catch (e) {
     const body = root.querySelector('#upcoming-meetings-body');
-    if (body) body.innerHTML = `<div class="muted text-sm" style="padding:8px;color:var(--red)">Error: ${escapeHtml(e.message)}</div>`;
+    if (body) body.innerHTML = `<div class="muted text-sm" style="padding:8px;color:var(--red-text)">Error: ${escapeHtml(e.message)}</div>`;
   }
 };

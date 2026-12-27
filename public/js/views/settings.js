@@ -2,13 +2,12 @@
 
 import {
   state, updateSettings, updatePomodoroSettings, setVault, syncServerRev,
-  runObsidianAutoImport, removeAllVaultLinkedProjects, removeAllTasks,
+  removeAllTasks,
   getAssignees, addAssignee, updateAssignee, removeAssignee, isVaultAvailable,
 } from '../state.js';
 import { api } from '../api.js';
 import { toast } from '../components/toast.js';
 import { openVaultModal } from '../components/vaultModal.js';
-import { openImportModal } from '../components/importModal.js';
 import { router } from '../router.js';
 import { escapeHtml } from '../utils.js';
 import { applyTheme } from '../theme.js';
@@ -119,50 +118,19 @@ export const renderSettings = (root) => {
         <div class="card-header"><div class="card-title">Obsidian</div></div>
         ${!isVaultAvailable()
           ? `<div class="muted text-sm" style="line-height:1.6">
-              El vault vive en tu Mac — conectate desde ahí para sincronizar
-              proyectos y notas con Obsidian. Desde acá el resto de Tempo
-              funciona normal.
+              El vault vive en tu Mac. Desde acá ves la copia de tus notas
+              personales que la Mac sube cada 15 minutos.
              </div>`
           : v?.path
           ? `<div class="text-sm" style="margin-bottom:10px">
               <strong>Conectado:</strong>
               <div class="muted mono text-xs" style="word-break:break-all;margin-top:3px">${escapeHtml(v.path)}</div>
-              <div class="muted text-xs" style="margin-top:6px">${v.notes ?? 0} notas · ${v.files ?? 0} archivos · ${v.folders ?? 0} carpetas</div>
-             </div>
-             <div class="field">
-               <label>Auto-import al iniciar</label>
-               <div class="row gap-6">
-                 <label class="row gap-6" style="cursor:pointer">
-                   <input type="checkbox" id="auto-import" ${s.autoImportObsidian !== false ? 'checked' : ''}>
-                   <span>Activado</span>
-                 </label>
-               </div>
-             </div>
-             <div class="field-row">
-               <div class="field">
-                 <label>Carpeta raíz</label>
-                 <input type="text" class="input mono" id="auto-import-root" value="${escapeHtml(s.autoImportRoot || 'Projects')}" placeholder="Projects">
-               </div>
-               <div class="field">
-                 <label>Profundidad de subprojects</label>
-                 <select class="select" id="auto-import-depth">
-                   <option value="0" ${s.autoImportDepth === 0 ? 'selected' : ''}>0 — solo top-level</option>
-                   <option value="1" ${(s.autoImportDepth ?? 1) === 1 ? 'selected' : ''}>1 — top + 1 nivel (recomendado)</option>
-                   <option value="2" ${s.autoImportDepth === 2 ? 'selected' : ''}>2 — hasta 2 niveles</option>
-                   <option value="9" ${s.autoImportDepth === 9 ? 'selected' : ''}>9 — todo</option>
-                 </select>
-               </div>
              </div>
              <div class="row gap-6" style="flex-wrap:wrap;margin-top:8px">
                <button class="btn btn-secondary btn-sm" id="vault-change">Cambiar carpeta</button>
-               <button class="btn btn-secondary btn-sm" id="reimport-now">↓ Re-importar ahora</button>
-               <button class="btn btn-secondary btn-sm" id="open-import-wizard">Wizard de selección…</button>
-               <button class="btn btn-danger btn-sm" id="clean-legacy-md">Borrar tasks.md legacy</button>
-               <button class="btn btn-danger btn-sm" id="wipe-vault-tasks">Vaciar tasks/ del vault</button>
-               <button class="btn btn-danger btn-sm" id="unlink-all">Desvincular todos</button>
                <button class="btn btn-danger btn-sm" id="vault-disconnect">Desconectar vault</button>
              </div>`
-          : `<div class="muted text-sm" style="margin-bottom:10px">Conectá tu vault para importar proyectos automáticamente.</div>
+          : `<div class="muted text-sm" style="margin-bottom:10px">Conectá tu vault para leer tus notas desde Tempo.</div>
              <button class="btn btn-primary btn-sm" id="vault-connect">Conectar</button>`
         }
       </div>
@@ -194,8 +162,7 @@ export const renderSettings = (root) => {
           <button class="btn btn-danger btn-sm" id="wipe-tasks">Borrar todas las tareas</button>
         </div>
         <div class="muted text-xs" style="margin-top:6px">
-          "Borrar tareas" elimina todas las tareas en Tempo y vacía el folder
-          <code>tasks/</code> de cada proyecto vinculado en Obsidian (los demás archivos quedan intactos).
+          "Borrar tareas" elimina todas las tareas en Tempo. No toca tu vault de Obsidian.
         </div>
       </div>
     </div>
@@ -322,66 +289,6 @@ export const renderSettings = (root) => {
     catch (e) { toast('Error: ' + e.message, 'error'); }
   });
 
-  // Auto-import controls
-  const autoTog = root.querySelector('#auto-import');
-  if (autoTog) autoTog.addEventListener('change', () => updateSettings({ autoImportObsidian: autoTog.checked }));
-  const autoRoot = root.querySelector('#auto-import-root');
-  if (autoRoot) autoRoot.addEventListener('change', () => updateSettings({ autoImportRoot: autoRoot.value.trim() || 'Projects' }));
-  const autoDepth = root.querySelector('#auto-import-depth');
-  if (autoDepth) autoDepth.addEventListener('change', () => updateSettings({ autoImportDepth: parseInt(autoDepth.value, 10) }));
-
-  const reimport = root.querySelector('#reimport-now');
-  if (reimport) reimport.addEventListener('click', async () => {
-    reimport.disabled = true;
-    const old = reimport.textContent;
-    reimport.textContent = 'Importando…';
-    const res = await runObsidianAutoImport({ silent: false });
-    reimport.disabled = false;
-    reimport.textContent = old;
-    if (res?.ok) {
-      toast(`${res.projects ?? 0} nuevo(s) · ${res.tasks ?? 0} tarea(s)`, 'success');
-      router.refresh();
-    } else {
-      toast('Error: ' + (res?.reason || 'desconocido'), 'error');
-    }
-  });
-
-  const wiz = root.querySelector('#open-import-wizard');
-  if (wiz) wiz.addEventListener('click', () => openImportModal());
-
-  const cleanMd = root.querySelector('#clean-legacy-md');
-  if (cleanMd) cleanMd.addEventListener('click', async () => {
-    const linked = state.projects.filter(p => p.vaultFolder).map(p => p.vaultFolder);
-    if (!linked.length) { toast('No hay proyectos vinculados', 'info'); return; }
-    if (!confirm(`Borrar el archivo tasks.md de ${linked.length} carpeta(s) en tu vault. Las tareas en Tempo y los archivos en tasks/ NO se tocan. ¿Confirmar?`)) return;
-    try {
-      const r = await api.cleanLegacyTasks(linked, false);
-      toast(`Borrados ${r.deletedMd} tasks.md`, 'success');
-    } catch (e) { toast('Error: ' + e.message, 'error'); }
-  });
-
-  const wipeVault = root.querySelector('#wipe-vault-tasks');
-  if (wipeVault) wipeVault.addEventListener('click', async () => {
-    const linked = state.projects.filter(p => p.vaultFolder).map(p => p.vaultFolder);
-    if (!linked.length) { toast('No hay proyectos vinculados', 'info'); return; }
-    if (!confirm(`Vaciar las carpetas tasks/ de ${linked.length} proyecto(s) en tu vault. Borra TODOS los .md adentro (las tareas). El _index.md, notes/ y demás archivos NO se tocan. ¿Confirmar?`)) return;
-    try {
-      const r = await api.cleanLegacyTasks(linked, true);
-      toast(`Vault: borrados ${r.deletedFiles} task .md`, 'success');
-      toast(`Tocá ↻ refresh para sincronizar Tempo`, 'info');
-    } catch (e) { toast('Error: ' + e.message, 'error'); }
-  });
-
-  const unlink = root.querySelector('#unlink-all');
-  if (unlink) unlink.addEventListener('click', () => {
-    const linked = state.projects.filter(p => p.vaultFolder).length;
-    if (!linked) { toast('No hay proyectos vinculados', 'info'); return; }
-    if (!confirm(`Eliminar ${linked} proyecto(s) vinculado(s) a Obsidian (incluye sus tareas y bloques en Tempo). Los archivos del vault NO se tocan. ¿Confirmar?`)) return;
-    const r = removeAllVaultLinkedProjects();
-    toast(`Eliminados ${r.removed} proyecto(s)`, 'success');
-    router.refresh();
-  });
-
   root.querySelector('#data-export').addEventListener('click', async () => {
     try {
       const data = await api.exportAll();
@@ -436,7 +343,7 @@ export const renderSettings = (root) => {
   };
 
   const refreshStatus = async () => {
-    if (!urls.length) { calStatus.textContent = 'Sin calendarios.'; return; }
+    if (!urls.length) { calStatus.textContent = ''; return; }
     try {
       const from = new Date(); from.setHours(0,0,0,0);
       const to = new Date(from.getTime() + 7 * 86400000);
@@ -457,7 +364,7 @@ export const renderSettings = (root) => {
     isLoaded = true;
     addBtn.disabled = false;
     newInput.disabled = false;
-    listEl.innerHTML = `<div class="muted text-sm" style="color:var(--red);padding:8px 0">Error: ${escapeHtml(e.message)}</div>`;
+    listEl.innerHTML = `<div class="muted text-sm" style="color:var(--red-text);padding:8px 0">Error: ${escapeHtml(e.message)}</div>`;
   });
 
   addBtn.addEventListener('click', async () => {
@@ -485,8 +392,8 @@ export const renderSettings = (root) => {
   if (wipe) wipe.addEventListener('click', () => {
     const n = state.tasks.length;
     if (!n) { toast('No hay tareas para borrar', 'info'); return; }
-    if (!confirm(`Borrar las ${n} tareas y vaciar tasks/ en Obsidian? Esto NO se puede deshacer.`)) return;
-    const r = removeAllTasks({ alsoVault: true });
+    if (!confirm(`¿Borrar las ${n} tareas? Esto NO se puede deshacer.`)) return;
+    const r = removeAllTasks();
     toast(`Borradas ${r.removed} tareas`, 'success');
     router.refresh();
   });

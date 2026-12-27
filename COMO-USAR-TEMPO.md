@@ -19,7 +19,7 @@
 ## En el celular
 
 - Abrí **https://tempo-kqoo.onrender.com** en **Safari** → botón **Compartir** → **"Agregar a inicio"**. Queda como una app con ícono.
-- Login: usuario **tempo** · contraseña **Tempo2026!**
+- Login: usuario **tempo** · contraseña: la que pusiste en Render (Environment → `TEMPO_PASSWORD`). Este repo es público: no la escribas acá.
 - Si pasó un rato sin usarla, la primera carga tarda **~50 s** en "despertar". Después va fluido.
 
 ## Automatizaciones (ya activas)
@@ -40,6 +40,17 @@
 - **Gym** — plan **editable**, calentamiento, core/rotación para tenis, sobrecarga progresiva (te dice cuándo subir el peso), próximo partido.
 - **Reportes** — peso/grasa/músculo, calorías/proteína, adherencia %, balance energético y composición corporal.
 - **Perfil** — tus datos y objetivos.
+
+## Obsidian
+
+- **Notas** — carpetas, buscador (no distingue tildes), índice de la nota y quién la enlaza.
+- **Últimos cambios** — qué se tocó, por día.
+- **Grafo** — cómo se conectan las notas. Pasá el mouse (o tocá una vez) para ver los links; otro toque abre la nota.
+- **Tablero** — las fichas de tickets por estado. Solo en la Mac.
+
+En la **Mac** (`start.command`) ves el vault completo y podés editar. En el **celular y la web** ves una copia de solo lectura de tus notas personales, que la Mac sube cada 15 minutos si está prendida. Arriba dice de cuándo es la copia.
+
+Para ver qué sube y qué se queda en la Mac: `node obsidian-nube.mjs --prueba`. Las carpetas se eligen en `data/obsidian-nube.json`.
 
 ## Mi tiempo (anti-workaholic)
 

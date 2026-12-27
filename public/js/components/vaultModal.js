@@ -6,10 +6,11 @@ import { openModal, closeModal } from './modal.js';
 import { toast } from './toast.js';
 import { router } from '../router.js';
 import { escapeHtml } from '../utils.js';
-import { openImportModal } from './importModal.js';
+import { resetObsidianCache } from '../views/obsidian.js';
 
 let manualPath = '';
 let suggestions = [];
+let searching = false;
 let chosenPath = '';
 
 const renderBody = () => {
@@ -23,11 +24,6 @@ const renderBody = () => {
       <div class="vault-current">
         <div class="label">Actualmente conectado</div>
         <div class="path">${escapeHtml(v.path)}</div>
-        <div class="stats">
-          <div><strong>${v.notes ?? 0}</strong> notas</div>
-          <div><strong>${v.files ?? 0}</strong> archivos</div>
-          <div><strong>${v.folders ?? 0}</strong> carpetas</div>
-        </div>
       </div>
     `;
   }
@@ -35,7 +31,7 @@ const renderBody = () => {
   html += `<div class="field"><label>Sugerencias</label></div>`;
 
   if (suggestions.length === 0) {
-    html += `<div class="empty" style="padding:14px">Buscando carpetas de Obsidian...</div>`;
+    html += `<div class="empty" style="padding:14px">${searching ? 'Buscando carpetas de Obsidian…' : 'No encontré ninguna. Pegá la ruta abajo.'}</div>`;
   } else {
     html += `<div class="vault-suggestions">`;
     for (const s of suggestions) {
@@ -88,16 +84,18 @@ export const openVaultModal = async () => {
   manualPath = '';
   chosenPath = state.vault?.path || '';
   suggestions = [];
+  searching = true;
   openModal('modal-vault');
   renderBody();
   try {
     const res = await api.suggestVaults();
     suggestions = res.suggestions || [];
-    if (!chosenPath && suggestions[0]) chosenPath = suggestions[0].path;
-    renderBody();
+    if (!chosenPath && !manualPath && suggestions[0]) chosenPath = suggestions[0].path;
   } catch (e) {
     toast('No pude buscar vaults: ' + e.message, 'error');
   }
+  searching = false;
+  renderBody();
 };
 
 export const initVaultModal = () => {
@@ -111,20 +109,8 @@ export const initVaultModal = () => {
       setVault(res.vault);
       toast(`Vault conectado · ${res.vault.notes} notas`, 'success');
       closeModal('modal-vault');
-      // refresh notes view if open
-      if (router.current() === 'notes') router.refresh();
-
-      // If the vault has Projects/ folders not yet linked, open the import wizard
-      // so the user can pull them into Tempo (names, descriptions, tasks).
-      try {
-        const probe = await api.listProjects('Projects').catch(() => null);
-        const folders = probe?.folders || [];
-        const unlinked = folders.filter(f =>
-          !state.projects.some(p => p.vaultFolder === f.folder));
-        if (unlinked.length) {
-          setTimeout(() => openImportModal(), 220);
-        }
-      } catch {}
+      resetObsidianCache();
+      if (router.current().split('/')[0] === 'obsidian') router.refresh();
     } catch (e) {
       toast('Error: ' + e.message, 'error');
     }

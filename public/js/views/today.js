@@ -1,6 +1,6 @@
 // today.js — daily standup view: greeting, key metrics, today's plan
 
-import { state, updateTask, findProject } from '../state.js';
+import { state, updateTask } from '../state.js';
 import { api } from '../api.js';
 import { todayKey, fmtDate, dayName, minsBetween, minsToHrs, escapeHtml, addDays, pad, pomodoroStreak } from '../utils.js';
 import { router } from '../router.js';
@@ -96,7 +96,7 @@ const buildHoyTambien = () => {
     const nm = `<b>${escapeHtml(i.name || '(sin nombre)')}</b>`;
     if (i.overdue) {
       const hace = -i.days;
-      return `<div class="nx-row"><span class="nx-ico">⚠️</span><div>${nm} <span style="color:var(--red)">vencida ${hace === 1 ? 'ayer' : `hace ${hace} días`}</span></div></div>`;
+      return `<div class="nx-row"><span class="nx-ico">⚠️</span><div>${nm} <span style="color:var(--red-text)">vencida ${hace === 1 ? 'ayer' : `hace ${hace} días`}</span></div></div>`;
     }
     const when = i.days === 0 ? 'vence hoy' : i.days === 1 ? 'vence mañana' : `vence en ${i.days} días`;
     return `<div class="nx-row"><span class="nx-ico">💡</span><div>${nm} ${when}</div></div>`;
@@ -216,9 +216,6 @@ export const renderToday = (root) => {
     .filter(t => t.state !== 'done' && t.due && t.due < tk && t.state !== 'doing')
     .sort((a, b) => a.due.localeCompare(b.due));
 
-  const projectsAtRisk = state.projects.filter(p =>
-    p.status === 'active' && (p.health === 'at-risk' || p.health === 'blocked'));
-
   // --- render
   root.innerHTML = `
     <div class="today-grid">
@@ -299,25 +296,9 @@ export const renderToday = (root) => {
       <aside class="col gap-14">
         ${overdueTasks > 0 ? `
           <div class="card" style="border-color:var(--red);background:var(--red-soft)">
-            <div class="card-title" style="color:var(--red)">⚠️ ${overdueTasks} tarea${overdueTasks === 1 ? '' : 's'} vencida${overdueTasks === 1 ? '' : 's'}</div>
+            <div class="card-title" style="color:var(--red-text)">⚠️ ${overdueTasks} tarea${overdueTasks === 1 ? '' : 's'} vencida${overdueTasks === 1 ? '' : 's'}</div>
             <div class="card-sub" style="margin-top:6px">Revisá el board para reorganizar.</div>
             <button class="btn btn-sm btn-ghost" id="goto-board" style="margin-top:8px">Ir al Board →</button>
-          </div>
-        ` : ''}
-
-        ${projectsAtRisk.length > 0 ? `
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">Proyectos a atender</div>
-            </div>
-            <div class="col gap-6">
-              ${projectsAtRisk.map(p => `
-                <div class="project-pill" data-pid="${p.id}" style="cursor:pointer">
-                  <span class="dot" style="background:${escapeHtml(p.color)}"></span>
-                  <span class="name">${escapeHtml(p.name)}</span>
-                  <span class="health ${escapeHtml(p.health)}"></span>
-                </div>`).join('')}
-            </div>
           </div>
         ` : ''}
 
@@ -334,7 +315,7 @@ export const renderToday = (root) => {
           </div>
           <div class="col gap-6" style="font-size:12.5px;color:var(--text-2)">
             <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">⌘K</kbd> · búsqueda</div>
-            <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">g</kbd> + <kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">t/d/c/b/p/n</kbd> · navegar</div>
+            <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">g</kbd> + <kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">t/c/b/p/o/f</kbd> · navegar</div>
             <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">n</kbd> · nueva tarea · <kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">?</kbd> · ayuda</div>
           </div>
         </div>
@@ -361,10 +342,6 @@ export const renderToday = (root) => {
   // BTC de "Hoy también": async, fire-and-forget — jamás bloquea el render.
   loadHoyBtc(root);
 
-  root.querySelectorAll('.project-pill[data-pid]').forEach(node => {
-    node.addEventListener('click', () => router.go(`project/${node.dataset.pid}`));
-  });
-
   const goB = root.querySelector('#goto-board'); if (goB) goB.addEventListener('click', () => router.go('board'));
   root.querySelector('#add-block-today').addEventListener('click', () => openBlockModal({ date: tk }));
   root.querySelector('#add-task-today').addEventListener('click', () => openTaskModal({ state: 'doing' }));
@@ -378,14 +355,12 @@ const fmtHHMM = (date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 const renderAgendaInner = () => {
   const tk = todayKey();
   const blocks = state.blocks.filter(b => b.date === tk).map(b => {
-    const p = findProject(b.projectId);
     return {
       kind: 'block',
       id: b.id,
       title: b.title || '(sin título)',
       start: b.start, end: b.end,
       sortKey: b.start,
-      project: p,
       mins: minsBetween(b.start, b.end),
     };
   });
@@ -427,7 +402,7 @@ const renderAgendaInner = () => {
       ${items.map((it, i) => {
         const isNext = i === nextIdx;
         const past = it.end < nowHHMM && it.end !== '23:59';
-        const color = it.kind === 'meeting' ? 'var(--blue)' : (it.project?.color || 'var(--accent)');
+        const color = it.kind === 'meeting' ? 'var(--blue)' : 'var(--accent)';
         return `
           <div class="agenda-row ${isNext ? 'is-next' : ''} ${past ? 'is-past' : ''} ${it.kind}" data-${it.kind}="${escapeHtml(it.id || '')}">
             <div class="agenda-time">
@@ -443,7 +418,7 @@ const renderAgendaInner = () => {
               <div class="agenda-meta">
                 ${it.kind === 'meeting'
                   ? `${it.allDay ? 'todo el día' : minsToHrs(it.mins)}${it.location ? ' · 📍 ' + escapeHtml(it.location) : ''}`
-                  : `${minsToHrs(it.mins)}${it.project ? ' · <span class="dot" style="background:'+escapeHtml(it.project.color)+'"></span> ' + escapeHtml(it.project.name) : ''}`}
+                  : minsToHrs(it.mins)}
               </div>
             </div>
           </div>
@@ -469,7 +444,6 @@ const wireAgenda = (root) => {
 };
 
 const renderTaskRow = (t) => {
-  const p = findProject(t.projectId);
   const isDone = t.state === 'done';
   const isOverdue = t.due && t.due < todayKey() && !isDone;
   return `
@@ -477,9 +451,8 @@ const renderTaskRow = (t) => {
       <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
       <div class="text">${escapeHtml(t.text)}</div>
       <div class="meta">
-        ${t.priority === 'high' ? '<span class="pill" style="background:var(--red-soft);color:var(--red)">alta</span>' : ''}
-        ${p ? `<span class="pill"><span class="dot" style="background:${escapeHtml(p.color)}"></span>${escapeHtml(p.name)}</span>` : ''}
-        ${isOverdue ? `<span class="pill" style="background:var(--red-soft);color:var(--red)">vencida</span>` : ''}
+        ${t.priority === 'high' ? '<span class="pill" style="background:var(--red-soft);color:var(--red-text)">alta</span>' : ''}
+        ${isOverdue ? `<span class="pill" style="background:var(--red-soft);color:var(--red-text)">vencida</span>` : ''}
         ${t.pomodoros ? `<span class="pill" style="font-family:var(--font-mono)">${t.pomodorosDone || 0}/${t.pomodoros}🍅</span>` : ''}
       </div>
     </div>
@@ -504,7 +477,7 @@ const renderWeekChart = () => {
     return `
       <div class="bar-wrap" title="${minsToHrs(mins) || '0'}">
         <div class="bar ${mins > 0 ? 'has-time' : ''}" style="height:${h}px;background:${isToday ? 'var(--accent)' : ''}"></div>
-        <div class="label" style="${isToday ? 'color:var(--accent);font-weight:600' : ''}">${dayName(d, true).slice(0, 1).toUpperCase()}</div>
+        <div class="label" style="${isToday ? 'color:var(--accent-text);font-weight:600' : ''}">${dayName(d, true).slice(0, 1).toUpperCase()}</div>
       </div>
     `;
   }).join('');

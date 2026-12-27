@@ -57,5 +57,5 @@ La primera vez tras un rato sin uso tarda ~30–60 s en despertar; después va f
 ### Notas
 - **Costo:** $0. Neon free es permanente; Render free duerme la app (solo afecta el primer acceso).
 - **Sin lock-in:** es una app Node + Postgres estándar. Si algún día querés moverla (Railway, otro host), se hace en minutos y los datos se exportan con un comando.
-- **Obsidian:** el explorador del vault no anda en la nube (son archivos locales). Como tu vault está en GitHub, más adelante podemos hacer que la nube lo lea desde ahí.
+- **Obsidian:** la nube no lee el vault. Muestra la copia de notas personales que sube `obsidian-nube.mjs` desde la Mac (ver `CLAUDE.md`).
 - **Local:** sin `DATABASE_URL`, todo sigue funcionando con `data/*.json` como hasta ahora.

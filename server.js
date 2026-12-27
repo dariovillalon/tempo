@@ -9,6 +9,7 @@ import os from 'node:os';
 import url from 'node:url';
 import crypto from 'node:crypto';
 import { smtpSend } from './lib/smtp.mjs';
+import { ASSET_MIME, NOTE_EXTS, createLiveVault, listVault, snapshotView } from './lib/vault.mjs';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 
@@ -242,128 +243,52 @@ async function saveConfig(config) {
 }
 
 // ============================================================
-// Vault scanning
+// Vault de Obsidian (la lectura vive en lib/vault.mjs)
 // ============================================================
+//
+// En la Mac se lee el vault en vivo. En la nube no hay vault: se muestra la copia de solo
+// lectura que sube obsidian-nube.mjs a la fila 'vault' de kv, que trae solo notas personales.
 
-const NOTE_EXTS = new Set(['.md', '.markdown', '.txt', '.canvas', '.mdx']);
+let _live = null;
+function liveVault(root) {
+  if (_live?.root !== root) _live = createLiveVault(root);
+  return _live;
+}
 
-async function scanVault(rootPath) {
-  const stats = {
-    dirsScanned: 0,
-    filesScanned: 0,
-    notes: 0,
-    otherFiles: {},
-    errors: [],
-  };
+// Leer disco en la nube expondría el filesystem del server: ahí nunca hay vault en vivo.
+const vaultRoot = (config) => (!DATABASE_URL && config.vaultPath && existsSync(config.vaultPath) ? config.vaultPath : null);
 
-  async function walk(dir, depth = 0) {
-    stats.dirsScanned++;
-    if (depth > 12) return [];
-    let items;
-    try {
-      items = await fs.readdir(dir, { withFileTypes: true });
-    } catch (e) {
-      stats.errors.push(`${dir}: ${e.message}`);
-      return [];
-    }
-    const entries = [];
-    for (const item of items) {
-      if (item.name.startsWith('.')) continue;
-      const fullPath = path.join(dir, item.name);
-      const relPath = path.relative(rootPath, fullPath);
-      if (item.isDirectory()) {
-        const children = await walk(fullPath, depth + 1);
-        entries.push({ kind: 'directory', name: item.name, path: relPath, children });
-      } else if (item.isFile()) {
-        stats.filesScanned++;
-        const ext = path.extname(item.name).toLowerCase();
-        if (NOTE_EXTS.has(ext)) {
-          stats.notes++;
-          entries.push({ kind: 'file', name: item.name, path: relPath, ext: ext.slice(1) });
-        } else {
-          const e = ext || '(none)';
-          stats.otherFiles[e] = (stats.otherFiles[e] || 0) + 1;
-        }
-      }
-    }
-    entries.sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-    return entries;
+const SNAPSHOT_TTL_MS = 60_000;
+let _snapshot = null; // { at, data, view }
+async function readSnapshot() {
+  if (_snapshot && Date.now() - _snapshot.at < SNAPSHOT_TTL_MS) return _snapshot;
+  const data = await kvGet('vault');
+  _snapshot = { at: Date.now(), data: data || null, view: data ? snapshotView(data) : null };
+  return _snapshot;
+}
+
+// { source: 'mac' | 'nube' | null, view, name, ... }
+async function openVault({ fresh = false } = {}) {
+  const root = vaultRoot(await getConfig());
+  if (root) return { source: 'mac', root, name: path.basename(root), view: await liveVault(root).view({ fresh }) };
+  if (!DATABASE_URL) return { source: null };
+  const { data, view } = await readSnapshot();
+  if (!data) return { source: null };
+  return { source: 'nube', name: data.name, checkedAt: data.checkedAt, withheld: data.withheld || 0, data, view };
+}
+
+// Resolve a vault-relative folder path, ensuring it stays inside the vault.
+function resolveVaultPath(vaultPath, relative) {
+  const target = path.resolve(path.join(vaultPath, relative || ''));
+  if (target !== vaultPath && !target.startsWith(vaultPath + path.sep)) {
+    throw new Error('Path escapes vault');
   }
-
-  const tree = await walk(rootPath);
-  return { tree, stats };
+  return target;
 }
 
 // ============================================================
-// Tempo Project standard — Obsidian folder layout
+// Frontmatter de las notas locales (data/notes)
 // ============================================================
-//
-// Each project folder under <vault>/Projects/<Name>/ should contain:
-//
-//   _index.md   — frontmatter metadata + free-form description
-//   tasks.md    — tasks grouped by state (## Inbox / Por hacer / En curso / Esperando / Hecho)
-//   notes/      — free-form notes (any .md you want, optional)
-//
-// _index.md frontmatter (YAML-lite, parsed with a tolerant regex parser):
-//
-//   ---
-//   tempo: project
-//   name: Betwarrior
-//   color: "#b598e8"
-//   status: active           (active | paused | done | archived)
-//   health: on-track         (on-track | at-risk | blocked)
-//   goal: "Launch v3"
-//   description: "..."
-//   createdAt: "2025-12-01"
-//   ---
-//
-// tasks.md format — each section heading maps to a Tempo task state.
-// Checkbox state in a row overrides the section default (so `- [x]` always = done).
-//
-//   ## Inbox          → state: inbox
-//   ## Por hacer      → state: todo
-//   ## En curso       → state: doing
-//   ## Esperando      → state: waiting
-//   ## Hecho          → state: done
-//
-//   Row syntax:
-//     - [ ] do the thing             (default state from section)
-//     - [x] done item                (always: done)
-//     - [/] in progress              (always: doing)
-//     - [-] waiting/blocked          (always: waiting)
-//     - [?] needs triage             (always: inbox)
-//
-//   Inline annotations:
-//     #high #med #low      → priority
-//     @YYYY-MM-DD          → due date
-//     🍅3                   → pomodoros budgeted
-//
-// The same parser produces tasks on import, and a writer reproduces this layout
-// on sync-out, so the file round-trips cleanly.
-// ============================================================
-
-const STATE_FROM_HEADING = {
-  'inbox': 'inbox',
-  'por hacer': 'todo', 'porhacer': 'todo', 'todo': 'todo', 'to do': 'todo', 'por-hacer': 'todo',
-  'en curso': 'doing', 'encurso': 'doing', 'doing': 'doing', 'in progress': 'doing', 'wip': 'doing',
-  'esperando': 'waiting', 'waiting': 'waiting', 'blocked': 'waiting', 'on hold': 'waiting',
-  'hecho': 'done', 'done': 'done', 'completed': 'done', 'completadas': 'done', 'completas': 'done',
-};
-const HEADING_FROM_STATE = {
-  inbox: 'Inbox', todo: 'Por hacer', doing: 'En curso', waiting: 'Esperando', done: 'Hecho',
-};
-const CHECKBOX_FROM_STATE = {
-  inbox: ' ', todo: ' ', doing: '/', waiting: '-', done: 'x',
-};
-const STATE_FROM_CHECKBOX = {
-  ' ': null, 'x': 'done', 'X': 'done', '/': 'doing', '-': 'waiting', '?': 'inbox',
-};
-
-const normalizeHeading = (s) =>
-  s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 
 // Tolerant frontmatter parser — handles `key: value` and `key: "value"` and bare scalars.
 function parseFrontmatter(text) {
@@ -395,497 +320,38 @@ function stringifyFrontmatter(meta, body = '') {
   return lines.join('\n') + (body || '');
 }
 
-// Parse tasks.md into structured task records.
-// Returns: [{ text, state, priority, due, pomodoros, raw }]
-function parseTasksMd(text) {
-  const lines = text.split('\n');
-  const out = [];
-  let currentState = 'inbox';
-
-  for (const line of lines) {
-    const heading = line.match(/^#{1,6}\s+(.+?)\s*$/);
-    if (heading) {
-      const norm = normalizeHeading(heading[1].replace(/[·:•].*$/, ''));
-      if (STATE_FROM_HEADING[norm]) currentState = STATE_FROM_HEADING[norm];
-      continue;
-    }
-    const task = line.match(/^\s*[-*+]\s+\[([ xX/?\-])\]\s+(.+?)\s*$/);
-    if (!task) continue;
-    const [, checkbox, rawText] = task;
-    let state = STATE_FROM_CHECKBOX[checkbox];
-    if (state == null) state = currentState;
-
-    let text = rawText;
-
-    let priority = 'med';
-    text = text.replace(/(?:^|\s)#(high|med|low)\b/gi, (_, p) => {
-      priority = p.toLowerCase(); return '';
-    });
-
-    let due = null;
-    text = text.replace(/(?:^|\s)@(\d{4}-\d{2}-\d{2})\b/, (_, d) => {
-      due = d; return '';
-    });
-
-    let pomodoros = 0;
-    text = text.replace(/(?:^|\s)🍅(\d+)/, (_, n) => {
-      pomodoros = parseInt(n, 10); return '';
-    });
-
-    out.push({
-      text: text.trim(),
-      state,
-      priority,
-      due,
-      pomodoros,
-    });
-  }
-  return out;
-}
-
-// ============================================================
-// Task FILES (one .md per task) inside <project>/tasks/
-// ============================================================
-//
-// Each task lives at <project>/tasks/<slug>-<id4>.md with frontmatter:
-//
-//   ---
-//   id: abc12345
-//   state: doing
-//   priority: high
-//   due: 2026-04-30
-//   pomodoros: 3
-//   pomodorosDone: 1
-//   created: 2026-04-26T12:00:00Z
-//   updated: 2026-04-26T18:30:00Z
-//   ---
-//   # Task title
-//
-//   <free-form notes / subtasks / context>
-
-const slugifyTask = (s) => (s || '')
-  .toLowerCase()
-  .normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[^a-z0-9]+/g, '-')
-  .replace(/^-+|-+$/g, '')
-  .slice(0, 60) || 'tarea';
-
-function taskFilename(t) {
-  const id4 = (t.id || '').slice(0, 4) || Math.random().toString(36).slice(2, 6);
-  return `${slugifyTask(t.text)}-${id4}.md`;
-}
-
-// Render a task file. Body layout:
-//   # Title
-//   <notes (free text)>
-//   ## Comentarios
-//   ### 2026-04-27 14:30
-//   first comment
-//   ### 2026-04-27 16:00
-//   second comment
-function renderTaskFile(t) {
-  const meta = {
-    id: t.id || '',
-    state: t.state || 'inbox',
-    priority: t.priority || 'med',
-    due: t.due || '',
-    followUp: t.followUpAt || '',
-    recurrence: t.recurrence || '',
-    pomodoros: t.pomodoros || 0,
-    pomodorosDone: t.pomodorosDone || 0,
-    created: t.createdAt ? new Date(t.createdAt).toISOString() : new Date().toISOString(),
-    updated: new Date().toISOString(),
-  };
-  const title = t.text || 'Sin título';
-  const notes = (t.notes || '').trim();
-  const comments = Array.isArray(t.comments) ? t.comments : [];
-
-  let body = `\n# ${title}\n\n`;
-  if (notes) body += notes + '\n\n';
-  if (comments.length) {
-    body += '## Comentarios\n\n';
-    // chronological — oldest first so the markdown reads top-down
-    for (const c of [...comments].sort((a, b) => (a.ts || 0) - (b.ts || 0))) {
-      const d = new Date(c.ts || Date.now());
-      const stamp = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-      body += `### ${stamp}\n${(c.text || '').trim()}\n\n`;
-    }
-  }
-  return stringifyFrontmatter(meta, body);
-}
-
-// Pull comments out of a body that follows the renderTaskFile layout.
-// Returns { notesPart, comments[] } so callers can preserve free-form notes.
-function extractComments(body = '') {
-  const idx = body.search(/^##\s+Comentarios\s*$/m);
-  if (idx < 0) return { notesPart: body.trim(), comments: [] };
-  const notesPart = body.slice(0, idx).trim();
-  const tail = body.slice(idx).split(/\n/).slice(1).join('\n'); // skip "## Comentarios" line
-  const comments = [];
-  // Split on ### YYYY-MM-DD HH:MM headers
-  const RE = /^###\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})\s*$/m;
-  let rest = tail;
-  while (true) {
-    const m = rest.match(RE);
-    if (!m) break;
-    const start = m.index + m[0].length;
-    rest = rest.slice(start);
-    // find next header to know where this comment ends
-    const next = rest.match(RE);
-    const text = (next ? rest.slice(0, next.index) : rest).trim();
-    const [y, mo, d] = m[1].split('-').map(Number);
-    const ts = new Date(y, mo - 1, d, +m[2], +m[3]).getTime();
-    comments.push({ id: 'c_' + ts.toString(36), ts, text });
-    if (!next) break;
-  }
-  return { notesPart, comments };
-}
-
-async function listTaskFolder(vaultPath, projectFolder) {
-  const tasksDir = resolveVaultPath(vaultPath, path.join(projectFolder, 'tasks'));
-  if (!existsSync(tasksDir)) return [];
-  const items = await fs.readdir(tasksDir, { withFileTypes: true }).catch(() => []);
-  const out = [];
-  for (const it of items) {
-    if (!it.isFile()) continue;
-    const ext = path.extname(it.name).toLowerCase();
-    if (ext !== '.md' && ext !== '.markdown') continue;
-    try {
-      const raw = await fs.readFile(path.join(tasksDir, it.name), 'utf-8');
-      const { meta, body } = parseFrontmatter(raw);
-      const titleMatch = body.match(/^#+\s+(.+?)\s*$/m);
-      const text = (titleMatch ? titleMatch[1] : it.name.replace(/\.md$/i, '').replace(/-[a-z0-9]{4,8}$/i, '').replace(/-/g, ' ')).trim();
-      // Strip the title line, then split notes vs. comments
-      const afterTitle = body.replace(/^[\s\S]*?^#+\s+.+\n+/m, '');
-      const { notesPart, comments } = extractComments(afterTitle);
-      out.push({
-        id: meta.id || undefined,
-        text,
-        state: meta.state || 'inbox',
-        priority: meta.priority || 'med',
-        due: meta.due || null,
-        followUpAt: meta.followUp || null,
-        recurrence: meta.recurrence || null,
-        pomodoros: parseInt(meta.pomodoros, 10) || 0,
-        pomodorosDone: parseInt(meta.pomodorosDone, 10) || 0,
-        notes: notesPart || '',
-        comments,
-        filename: it.name,
-      });
-    } catch (e) {
-      // Sin log la tarea desaparece del sync en silencio
-      console.warn('[sync] task ilegible', it.name, '·', e.message);
-    }
-  }
-  return out;
-}
-
-// Full sync: write the given tasks list into <project>/tasks/, deleting orphans.
-async function syncTaskFolder(vaultPath, projectFolder, tasks) {
-  const tasksDir = resolveVaultPath(vaultPath, path.join(projectFolder, 'tasks'));
-  await fs.mkdir(tasksDir, { recursive: true });
-  const existing = (await fs.readdir(tasksDir).catch(() => []))
-    .filter(f => f.endsWith('.md') || f.endsWith('.markdown'));
-  const wanted = new Set();
-  for (const t of (tasks || [])) {
-    const fname = taskFilename(t);
-    wanted.add(fname);
-    await fs.writeFile(path.join(tasksDir, fname), renderTaskFile(t), 'utf-8');
-  }
-  for (const f of existing) {
-    if (!wanted.has(f)) {
-      // Si no se puede borrar, la tarea huérfana resucita en el próximo import
-      try { await fs.unlink(path.join(tasksDir, f)); } catch (e) {
-        console.warn('[sync] no pude borrar', f, '·', e.message);
-      }
-    }
-  }
-  return { count: wanted.size, removed: existing.filter(f => !wanted.has(f)).length };
-}
-
-// Render a list of tasks back into our standard tasks.md format.
-function renderTasksMd(projectName, tasks) {
-  const order = ['inbox', 'todo', 'doing', 'waiting', 'done'];
-  const grouped = Object.fromEntries(order.map(k => [k, []]));
-  for (const t of tasks) (grouped[t.state] || grouped.inbox).push(t);
-
-  const sections = [];
-  sections.push(`# Tasks · ${projectName}`);
-  sections.push('');
-  sections.push('> Sincronizado con Tempo. Cada sección mapea a un estado de la tarea.');
-  sections.push('> Formato: `- [ ] tarea #high @2026-04-30 🍅3`');
-  sections.push('');
-  for (const st of order) {
-    sections.push(`## ${HEADING_FROM_STATE[st]}`);
-    sections.push('');
-    if (!grouped[st].length) {
-      sections.push('_(vacío)_');
-    } else {
-      for (const t of grouped[st]) {
-        const cb = CHECKBOX_FROM_STATE[st];
-        const parts = [`- [${cb}] ${t.text || '(sin texto)'}`];
-        if (t.priority && t.priority !== 'med') parts.push(`#${t.priority}`);
-        if (t.due) parts.push(`@${t.due}`);
-        if (t.pomodoros) parts.push(`🍅${t.pomodoros}`);
-        sections.push(parts.join(' '));
-      }
-    }
-    sections.push('');
-  }
-  return sections.join('\n');
-}
-
-// Heuristic: pick a description from the body of _index.md or the first line of a README.
-// Skips headings, quotes, separators, and italic-only placeholders (e.g. `_(notas)_`).
-function extractDescription(body) {
-  if (!body) return '';
-  const lines = body.split('\n').map(l => l.trim()).filter(Boolean);
-  for (const l of lines) {
-    if (l.startsWith('#')) continue;
-    if (l.startsWith('>')) continue;
-    if (l.startsWith('---')) continue;
-    if (/^[_*]\(.*\)[_*]$/.test(l)) continue; // italic placeholder
-    if (/^[_*][^_*]+[_*]$/.test(l)) continue; // single italic line
-    return l.slice(0, 280);
-  }
-  return '';
-}
-
-// Round-robin colour pick from the same palette state.js uses.
-const PROJECT_COLORS = [
-  '#f0b952', '#6ec18a', '#6aa9ed', '#e26b6b',
-  '#e09454', '#b598e8', '#e285b5', '#6cc9bb',
-];
-function colorForIndex(i) {
-  return PROJECT_COLORS[i % PROJECT_COLORS.length];
-}
-
-// Resolve a vault-relative folder path, ensuring it stays inside the vault.
-function resolveVaultPath(vaultPath, relative) {
-  const target = path.resolve(path.join(vaultPath, relative || ''));
-  if (target !== vaultPath && !target.startsWith(vaultPath + path.sep)) {
-    throw new Error('Path escapes vault');
-  }
-  return target;
-}
-
-// Inspect a single folder, returning a project-like descriptor.
-async function describeProjectFolder(vaultPath, full, parentRel = null) {
-  const rel = path.relative(vaultPath, full);
-  const itemName = path.basename(full);
-  let meta = {};
-  let body = '';
-  let hasIndex = false;
-  let hasTasks = false;
-  let taskCount = 0;
-  let noteCount = 0;
-
-  try {
-    const idxRaw = await fs.readFile(path.join(full, '_index.md'), 'utf-8');
-    const parsed = parseFrontmatter(idxRaw);
-    meta = parsed.meta; body = parsed.body; hasIndex = true;
-  } catch {}
-
-  if (!hasIndex) {
-    for (const fallback of ['README.md', 'readme.md', `${itemName}.md`]) {
-      try {
-        const raw = await fs.readFile(path.join(full, fallback), 'utf-8');
-        const parsed = parseFrontmatter(raw);
-        meta = { ...parsed.meta }; body = parsed.body;
-        break;
-      } catch {}
-    }
-  }
-
-  // Tasks come ONLY from the tasks/ folder. We deliberately ignore the legacy
-  // tasks.md so re-imports don't resurrect tasks the user already deleted in Tempo.
-  try {
-    const folderTasks = await listTaskFolder(vaultPath, rel);
-    if (folderTasks.length) { hasTasks = true; taskCount = folderTasks.length; }
-  } catch {}
-
-  try {
-    const innerItems = await fs.readdir(full, { withFileTypes: true });
-    for (const it of innerItems) {
-      if (!it.isFile()) continue;
-      const lower = it.name.toLowerCase();
-      if (lower === '_index.md' || lower === 'tasks.md') continue;
-      if (NOTE_EXTS.has(path.extname(it.name).toLowerCase())) noteCount++;
-    }
-  } catch {}
-
-  return {
-    name: meta.name || itemName,
-    folder: rel,
-    parent: parentRel,
-    hasIndex, hasTasks, taskCount, noteCount,
-    description: meta.description || extractDescription(body),
-    goal: meta.goal || '',
-    color: meta.color || '',
-    status: meta.status || 'active',
-    health: meta.health || 'on-track',
-  };
-}
-
-// List candidate project folders under <vault>/<rootRel>, recursing into
-// subdirectories so subprojects can be imported with `parent` references.
-// Skips folders named "notes" (per the Tempo standard) so notes aren't
-// surfaced as fake subprojects.
-async function listProjectFolders(vaultPath, rootRel, depth = 0, parentRel = null, acc = []) {
-  const root = resolveVaultPath(vaultPath, rootRel);
-  if (!existsSync(root)) return { rootRel, folders: acc };
-  if (depth > 4) return { rootRel, folders: acc };
-  const items = await fs.readdir(root, { withFileTypes: true });
-  for (const item of items) {
-    if (!item.isDirectory()) continue;
-    if (item.name.startsWith('.')) continue;
-    if (item.name.toLowerCase() === 'notes') continue;
-    const full = path.join(root, item.name);
-    const desc = await describeProjectFolder(vaultPath, full, parentRel);
-    acc.push(desc);
-    // Recurse into this folder for subprojects
-    const childRel = path.relative(vaultPath, full);
-    await listProjectFolders(vaultPath, childRel, depth + 1, desc.folder, acc);
-  }
-  if (depth === 0) {
-    acc.sort((a, b) => {
-      // group by ancestry: parents before children, then alpha
-      if ((a.parent || '') !== (b.parent || '')) {
-        if (!a.parent) return -1;
-        if (!b.parent) return 1;
-        return a.parent.localeCompare(b.parent);
-      }
-      return a.name.localeCompare(b.name);
-    });
-  }
-  return { rootRel, folders: acc };
-}
-
-// Standardize a single project folder. Idempotent: keeps existing content where possible.
-async function standardizeProjectFolder(vaultPath, folderRel, opts = {}) {
-  const folder = resolveVaultPath(vaultPath, folderRel);
-  await fs.mkdir(folder, { recursive: true });
-
-  const indexPath = path.join(folder, '_index.md');
-  const tasksPath = path.join(folder, 'tasks.md');
-  const notesDir = path.join(folder, 'notes');
-
-  // ---- _index.md
-  let existingMeta = {};
-  let existingBody = '';
-  let hadIndex = false;
-  try {
-    const raw = await fs.readFile(indexPath, 'utf-8');
-    const parsed = parseFrontmatter(raw);
-    existingMeta = parsed.meta;
-    existingBody = parsed.body;
-    hadIndex = true;
-  } catch {}
-
-  // If no _index, try to bootstrap body from common entry-point files.
-  // Order matters: README first, then <Name>.md, then notes.md.
-  let bootstrapped = false;
-  if (!hadIndex) {
-    const folderName = path.basename(folder);
-    const candidates = ['README.md', 'readme.md', `${folderName}.md`, 'notes.md', 'NOTES.md'];
-    for (const fallback of candidates) {
-      try {
-        const raw = await fs.readFile(path.join(folder, fallback), 'utf-8');
-        const parsed = parseFrontmatter(raw);
-        existingMeta = { ...parsed.meta };
-        existingBody = parsed.body;
-        bootstrapped = true;
-        break;
-      } catch {}
-    }
-  }
-
-  // Only auto-extract a description on the first standardize. After that,
-  // trust whatever was written (even if it's empty) to keep the file stable
-  // across repeated runs.
-  const description = opts.description
-    ?? existingMeta.description
-    ?? (hadIndex ? '' : extractDescription(existingBody));
-
-  const meta = {
-    tempo: 'project',
-    name: opts.name || existingMeta.name || path.basename(folder),
-    color: opts.color || existingMeta.color || '',
-    status: opts.status || existingMeta.status || 'active',
-    health: opts.health || existingMeta.health || 'on-track',
-    goal: opts.goal ?? existingMeta.goal ?? '',
-    description,
-    createdAt: existingMeta.createdAt || new Date().toISOString().slice(0, 10),
-  };
-
-  const projectName = meta.name;
-  const bodyTrimmed = (existingBody || '').trim();
-  const newBody = bodyTrimmed
-    ? `\n${bodyTrimmed}\n`
-    : `\n# ${projectName}\n\n${meta.description ? meta.description + '\n\n' : ''}## Resumen\n\n_(notas generales del proyecto)_\n\n## Recursos\n\n_(links, documentos y referencias)_\n`;
-
-  await fs.writeFile(indexPath, stringifyFrontmatter(meta, newBody), 'utf-8');
-
-  // ---- tasks/ folder (new format: one .md per task) — ONLY source we trust.
-  // Legacy tasks.md is intentionally ignored so deleted-in-Tempo tasks don't resurrect.
-  const projectFolderRel = path.relative(vaultPath, folder);
-  let tasks = [];
-  try { tasks = await listTaskFolder(vaultPath, projectFolderRel); } catch {}
-  // Always ensure tasks/ folder exists so the user can drop notes/files in it.
-  await fs.mkdir(path.join(folder, 'tasks'), { recursive: true });
-
-  // ---- notes/
-  await fs.mkdir(notesDir, { recursive: true });
-
-  return {
-    folder: path.relative(vaultPath, folder),
-    name: projectName,
-    meta,
-    tasks,
-  };
-}
-
 // Try to detect common Obsidian vault locations on the filesystem.
+// Obsidian anota en su config los vaults que abrió: es la fuente buena y es inmediata.
+async function registeredVaults(home) {
+  const file = {
+    darwin: path.join(home, 'Library', 'Application Support', 'obsidian', 'obsidian.json'),
+    win32: path.join(home, 'AppData', 'Roaming', 'obsidian', 'obsidian.json'),
+  }[process.platform] || path.join(home, '.config', 'obsidian', 'obsidian.json');
+  try {
+    const { vaults = {} } = JSON.parse(await fs.readFile(file, 'utf-8'));
+    return Object.values(vaults).map(v => v.path).filter(p => p && existsSync(p));
+  } catch { return []; } // sin Obsidian instalado no hay registro
+}
+
+// Además del registro, mira las carpetas sueltas del home. Las protegidas de macOS quedan afuera:
+// leerlas abre un cartel de permiso y la lectura no vuelve hasta que alguien lo contesta.
+const PROTECTED_DIRS = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures']);
 async function suggestVaults() {
   const home = os.homedir();
-  const roots = [
-    home,
-    path.join(home, 'Documents'),
-    path.join(home, 'Documents', 'Obsidian'),
-    path.join(home, 'Obsidian'),
-    path.join(home, 'iCloud Drive'),
-    path.join(home, 'Library', 'Mobile Documents', 'iCloud~md~obsidian', 'Documents'),
-    path.join(home, 'Library', 'CloudStorage'),
-  ];
-  const found = [];
-  const seen = new Set();
-
-  async function check(p, depth = 0) {
-    if (depth > 3 || seen.has(p)) return;
-    seen.add(p);
-    try {
-      const stat = await fs.stat(p);
-      if (!stat.isDirectory()) return;
-      const items = await fs.readdir(p, { withFileTypes: true });
-      // If this folder has .obsidian, it's a vault
-      if (items.some(i => i.name === '.obsidian' && i.isDirectory())) {
-        found.push(p);
-        return;
-      }
-      // Otherwise, recurse a bit into non-hidden subdirs
-      for (const item of items) {
-        if (item.isDirectory() && !item.name.startsWith('.') && !item.name.startsWith('Library')) {
-          if (depth < 3) await check(path.join(p, item.name), depth + 1);
-        }
-      }
-    } catch {}
+  const found = await registeredVaults(home);
+  const items = await fs.readdir(home, { withFileTypes: true });
+  for (const i of items) {
+    if (!i.isDirectory() || i.name.startsWith('.') || PROTECTED_DIRS.has(i.name)) continue;
+    const dir = path.join(home, i.name);
+    if (existsSync(path.join(dir, '.obsidian'))) found.push(dir);
   }
-
-  for (const r of roots) {
-    await check(r);
+  // Un vault y un symlink al mismo vault son uno solo
+  const byReal = new Map();
+  for (const p of found) {
+    const real = await fs.realpath(p).catch(() => p);
+    if (!byReal.has(real) || p.length < byReal.get(real).length) byReal.set(real, p); // la ruta corta se reconoce mejor
   }
-  // Dedupe
-  return [...new Set(found)];
+  return [...byReal.values()];
 }
 
 // ============================================================
@@ -2170,17 +1636,15 @@ async function handleApi(req, res, parsedUrl) {
   // ---- Config ----
   if (pathname === '/api/config' && req.method === 'GET') {
     const config = await getConfig();
-    // vaultAvailable: el vault vive en el filesystem del Mac; en Render el
-    // path apunta a una carpeta que no existe → false, y el frontend puede
-    // esconder/degradar las features del vault en la nube.
-    // Sin vault configurado = capaz de conectar uno (no bloquear el alta);
-    // configurado pero inexistente = Render mirando una ruta del Mac → false.
-    const vaultAvailable = !config.vaultPath || existsSync(config.vaultPath);
+    // vaultAvailable: si este server puede leer (o conectar) el vault en vivo. En la nube
+    // nunca; en la Mac sí, también sin vault configurado, para poder conectar uno.
+    const vaultAvailable = !DATABASE_URL && (!config.vaultPath || existsSync(config.vaultPath));
     return sendJSON(res, 200, { ...config, vaultAvailable });
   }
 
   // ---- Vault ----
   if (pathname === '/api/vault' && req.method === 'POST') {
+    if (DATABASE_URL) return sendJSON(res, 400, { error: 'El vault se conecta desde Tempo en la Mac' });
     try {
       const body = await readBody(req);
       const vaultPath = expandPath(body.path);
@@ -2194,41 +1658,26 @@ async function handleApi(req, res, parsedUrl) {
       config.vaultPath = vaultPath;
       await saveConfig(config);
 
-      // Scan and return summary stats so the UI can show counts immediately
-      let scan = null;
-      try { scan = await scanVault(vaultPath); } catch (e) {
+      // Conteo para que la UI lo muestre al conectar
+      const vault = { path: vaultPath, name: path.basename(vaultPath), notes: 0, files: 0 };
+      try {
+        const found = await listVault(vaultPath);
+        vault.notes = found.notes.length;
+        vault.files = found.assets.length;
+      } catch (e) {
         console.warn('[vault] scan falló para', vaultPath, '·', e.message);
       }
 
       // Persist a short summary in state.vault for UI badges
       let newRev = null;
       try {
-        newRev = await bumpStateWith(cur => {
-          cur.vault = {
-            path: vaultPath,
-            name: path.basename(vaultPath),
-            notes: scan?.stats?.notes ?? 0,
-            files: scan?.stats?.filesScanned ?? 0,
-            folders: scan?.stats?.dirsScanned ?? 0,
-            connectedAt: Date.now(),
-          };
-        });
+        newRev = await bumpStateWith(cur => { cur.vault = { ...vault, connectedAt: Date.now() }; });
       } catch (e) {
         console.warn('[vault] no pude persistir state.vault:', e.message);
       }
 
       // rev: el cliente lo necesita para que su próximo PUT no dé 409 espurio
-      return sendJSON(res, 200, {
-        ok: true,
-        rev: newRev,
-        vault: {
-          path: vaultPath,
-          name: path.basename(vaultPath),
-          notes: scan?.stats?.notes ?? 0,
-          files: scan?.stats?.filesScanned ?? 0,
-          folders: scan?.stats?.dirsScanned ?? 0,
-        },
-      });
+      return sendJSON(res, 200, { ok: true, rev: newRev, vault });
     } catch (e) {
       return sendJSON(res, 400, { error: e.message });
     }
@@ -2248,72 +1697,65 @@ async function handleApi(req, res, parsedUrl) {
     return sendJSON(res, 200, { ok: true, rev: newRev });
   }
 
-  if (pathname === '/api/vault/tree' && req.method === 'GET') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 200, { connected: false });
-    if (!existsSync(config.vaultPath)) {
-      return sendJSON(res, 200, { connected: false, error: 'Vault path no longer exists' });
-    }
-    try {
-      const result = await scanVault(config.vaultPath);
-      const name = path.basename(config.vaultPath);
-      // Adapt to the client's expected tree shape: { kind, name, path, children }
-      const adapt = (node) => ({
-        kind: node.kind === 'directory' ? 'dir' : 'file',
-        name: node.name,
-        path: node.path,
-        ext: node.ext,
-        children: node.children ? node.children.map(adapt) : undefined,
-      });
-      const treeChildren = (result.tree || []).map(adapt);
-      return sendJSON(res, 200, {
-        connected: true,
-        vaultPath: config.vaultPath,
-        name,
-        stats: result.stats,
-        tree: { kind: 'root', name, path: '', children: treeChildren },
-      });
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
+  // ---- Obsidian: lectura (vault vivo en la Mac, copia en la nube) ----
+  if (pathname === '/api/obsidian' && req.method === 'GET') {
+    const fresh = parsedUrl.searchParams.get('fresh') === '1'; // botón Actualizar
+    if (fresh) _snapshot = null;
+    const v = await openVault({ fresh });
+    if (!v.source) return sendJSON(res, 200, { source: null, cloud: !!DATABASE_URL, notes: [], assets: [] });
+    return sendJSON(res, 200, {
+      source: v.source, name: v.name, checkedAt: v.checkedAt || null, withheld: v.withheld || 0,
+      notes: v.view.index(), assets: v.view.assets(),
+    });
   }
-
-  if (pathname === '/api/vault/file' && req.method === 'GET') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    const relPath = parsedUrl.searchParams.get('path');
-    if (!relPath) return sendJSON(res, 400, { error: 'Missing path' });
-    // resolveVaultPath valida el confinamiento con separador (startsWith a secas
-    // dejaba escapar a hermanos tipo MiVault-backup vía ..)
-    let fullPath;
-    try { fullPath = resolveVaultPath(config.vaultPath, relPath); }
-    catch { return sendJSON(res, 403, { error: 'Forbidden path' }); }
-    try {
-      const content = await fs.readFile(fullPath, 'utf-8');
-      const stat = await fs.stat(fullPath);
-      return sendJSON(res, 200, {
-        content,
-        path: relPath,
-        size: stat.size,
-        modified: stat.mtimeMs,
-      });
-    } catch (e) {
-      return sendJSON(res, 404, { error: e.message });
+  if (pathname === '/api/obsidian/note' && req.method === 'GET') {
+    const v = await openVault({ fresh: true }); // sin caché: se edita sobre esta versión
+    const note = v.source ? await v.view.note(parsedUrl.searchParams.get('path') || '') : null;
+    return note ? sendJSON(res, 200, note) : sendJSON(res, 404, { error: 'Esa nota ya no está' });
+  }
+  if (pathname === '/api/obsidian/search' && req.method === 'GET') {
+    const q = (parsedUrl.searchParams.get('q') || '').trim();
+    const v = q.length >= 2 ? await openVault() : { source: null };
+    return sendJSON(res, 200, { hits: v.source ? await v.view.search(q) : [] });
+  }
+  if (pathname === '/api/obsidian/asset' && req.method === 'GET') {
+    // Solo rutas del listado de adjuntos: nada de armar rutas con lo que manda el cliente
+    const v = await openVault();
+    const asset = v.source ? v.view.hasAsset(parsedUrl.searchParams.get('path') || '') : null;
+    if (!asset) return sendJSON(res, 404, { error: 'Ese adjunto ya no está' });
+    let body;
+    if (v.source === 'mac') body = await fs.readFile(path.join(v.root, asset.path));
+    else {
+      const meta = v.data.assets.find(a => a.path === asset.path);
+      const row = await kvGet(`vault-asset:${meta.id}`);
+      if (!row) return sendJSON(res, 404, { error: 'Ese adjunto ya no está' });
+      body = Buffer.from(row.data, 'base64');
     }
+    res.writeHead(200, {
+      'Content-Type': ASSET_MIME[path.extname(asset.path).toLowerCase()],
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=600',
+    });
+    return res.end(body);
   }
 
   if (pathname === '/api/vault/save' && req.method === 'PUT') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
+    const root = vaultRoot(await getConfig());
+    if (!root) return sendJSON(res, 400, { error: 'El vault solo se edita desde la Mac' });
     try {
       const body = await readBody(req);
-      const relPath = body.path;
-      if (!relPath) return sendJSON(res, 400, { error: 'Missing path' });
+      if (typeof body.path !== 'string' || typeof body.content !== 'string') return sendJSON(res, 400, { error: 'Falta la ruta o el contenido' });
       let fullPath;
-      try { fullPath = resolveVaultPath(config.vaultPath, relPath); }
+      try { fullPath = resolveVaultPath(root, body.path); }
       catch { return sendJSON(res, 403, { error: 'Forbidden' }); }
+      if (!NOTE_EXTS.has(path.extname(fullPath).toLowerCase())) return sendJSON(res, 400, { error: 'Solo se editan notas .md' });
+      // baseMtime: la versión que el cliente estaba editando. Si Obsidian la tocó después, no pisarla.
+      if (body.baseMtime !== undefined) {
+        const st = await fs.stat(fullPath).catch(() => null);
+        if (!st || Math.round(st.mtimeMs) !== body.baseMtime) return sendJSON(res, 409, { error: 'La nota cambió en Obsidian mientras la editabas' });
+      }
       await fs.mkdir(path.dirname(fullPath), { recursive: true });
-      await fs.writeFile(fullPath, body.content || '', 'utf-8');
+      await fs.writeFile(fullPath, body.content, 'utf-8');
       return sendJSON(res, 200, { ok: true });
     } catch (e) {
       return sendJSON(res, 500, { error: e.message });
@@ -2343,59 +1785,6 @@ async function handleApi(req, res, parsedUrl) {
     } catch (e) {
       return sendJSON(res, 500, { error: e.message });
     }
-  }
-
-  // ---- Full-text search across vault notes + tasks/<*.md> contents ----
-  if (pathname === '/api/search' && req.method === 'GET') {
-    const config = await getConfig();
-    const q = (parsedUrl.searchParams.get('q') || '').trim().toLowerCase();
-    if (!q || q.length < 2) return sendJSON(res, 200, { hits: [] });
-    if (!config.vaultPath) return sendJSON(res, 200, { hits: [] });
-
-    const hits = [];
-    const MAX = 40;
-    const SIZE_LIMIT = 256 * 1024;
-
-    async function walk(dir, depth = 0) {
-      if (hits.length >= MAX) return;
-      if (depth > 8) return;
-      let items = [];
-      try { items = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
-      for (const it of items) {
-        if (hits.length >= MAX) return;
-        if (it.name.startsWith('.')) continue;
-        const full = path.join(dir, it.name);
-        if (it.isDirectory()) { await walk(full, depth + 1); continue; }
-        if (!it.isFile()) continue;
-        const ext = path.extname(it.name).toLowerCase();
-        if (!NOTE_EXTS.has(ext)) continue;
-        try {
-          const stat = await fs.stat(full);
-          if (stat.size > SIZE_LIMIT) continue;
-          const raw = await fs.readFile(full, 'utf-8');
-          const lower = raw.toLowerCase();
-          const idx = lower.indexOf(q);
-          if (idx < 0) continue;
-          // Build a snippet around the match
-          const start = Math.max(0, idx - 60);
-          const end = Math.min(raw.length, idx + q.length + 80);
-          let snippet = raw.slice(start, end).replace(/\s+/g, ' ').trim();
-          if (start > 0) snippet = '…' + snippet;
-          if (end < raw.length) snippet += '…';
-          const rel = path.relative(config.vaultPath, full);
-          // Tag tasks/ folder hits separately so the client can route them to the task modal
-          const inTasksFolder = rel.includes('/tasks/') || rel.startsWith('tasks/');
-          hits.push({
-            kind: inTasksFolder ? 'task-file' : 'note',
-            path: rel,
-            name: it.name.replace(/\.(md|markdown|mdx|txt)$/i, ''),
-            snippet,
-          });
-        } catch {}
-      }
-    }
-    try { await walk(config.vaultPath); } catch {}
-    return sendJSON(res, 200, { hits });
   }
 
   // ---- Calendar (Google iCal subscriptions, multiple) ----
@@ -2611,164 +2000,6 @@ async function handleApi(req, res, parsedUrl) {
       return sendJSON(res, 200, { ok: true, importedNotes: imported, rev: newRev });
     } catch (e) {
       return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  // ---- Project folders ----
-  if (pathname === '/api/vault/list-projects' && req.method === 'GET') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    const rootRel = parsedUrl.searchParams.get('path') || 'Projects';
-    try {
-      const result = await listProjectFolders(config.vaultPath, rootRel);
-      return sendJSON(res, 200, result);
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  if (pathname === '/api/vault/standardize-project' && req.method === 'POST') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    try {
-      const body = await readBody(req);
-      if (!body.folder) return sendJSON(res, 400, { error: 'Missing folder' });
-      const result = await standardizeProjectFolder(config.vaultPath, body.folder, body);
-      return sendJSON(res, 200, { ok: true, project: result });
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  if (pathname === '/api/vault/import-projects' && req.method === 'POST') {
-    // Standardize each requested folder, then return the parsed projects + tasks
-    // for the client to merge into Tempo state.
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    try {
-      const body = await readBody(req);
-      const items = Array.isArray(body.items) ? body.items : [];
-      if (!items.length) return sendJSON(res, 400, { error: 'No projects selected' });
-      // Sort: parents first (shorter folder paths), so child references resolve
-      const sorted = items.slice().sort((a, b) =>
-        (a.folder || '').split('/').length - (b.folder || '').split('/').length);
-      const out = [];
-      for (let i = 0; i < sorted.length; i++) {
-        const it = sorted[i];
-        if (!it.folder) continue;
-        const result = await standardizeProjectFolder(config.vaultPath, it.folder, {
-          name: it.name,
-          color: it.color || colorForIndex(i),
-          status: it.status,
-          health: it.health,
-          goal: it.goal,
-          description: it.description,
-        });
-        // Pass through the parent folder reference so the client can wire parentId
-        result.parent = it.parent || null;
-        out.push(result);
-      }
-      return sendJSON(res, 200, { ok: true, projects: out });
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  // List tasks living under a project's tasks/ folder. Used for manual re-sync
-  // pulls from vault → Tempo state.
-  if (pathname === '/api/vault/list-tasks' && req.method === 'GET') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    const folder = parsedUrl.searchParams.get('folder');
-    if (!folder) return sendJSON(res, 400, { error: 'Missing folder' });
-    try {
-      const tasks = await listTaskFolder(config.vaultPath, folder);
-      return sendJSON(res, 200, { ok: true, folder, tasks });
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  if (pathname === '/api/vault/sync-tasks' && req.method === 'POST') {
-    // Write a project's tasks into its <project>/tasks/ folder, one .md per task.
-    // Orphan files (deleted in Tempo) get removed.
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    try {
-      const body = await readBody(req);
-      if (!body.folder) return sendJSON(res, 400, { error: 'Missing folder' });
-      const result = await syncTaskFolder(config.vaultPath, body.folder, body.tasks || []);
-      return sendJSON(res, 200, { ok: true, ...result });
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  // Delete the legacy tasks.md file from each given project folder. Optionally
-  // also wipe the tasks/ folder content. Files in vault outside the requested
-  // folders are NEVER touched.
-  if (pathname === '/api/vault/clean-legacy-tasks' && req.method === 'POST') {
-    const config = await getConfig();
-    if (!config.vaultPath) return sendJSON(res, 400, { error: 'No vault connected' });
-    try {
-      const body = await readBody(req);
-      const folders = Array.isArray(body.folders) ? body.folders : [];
-      const alsoWipeTasksDir = !!body.alsoWipeTasksDir;
-      let deletedMd = 0;
-      let deletedFiles = 0;
-      const errors = [];
-      for (const rel of folders) {
-        try {
-          const folderAbs = resolveVaultPath(config.vaultPath, rel);
-          const mdPath = path.join(folderAbs, 'tasks.md');
-          if (existsSync(mdPath)) {
-            await fs.unlink(mdPath);
-            deletedMd++;
-          }
-          if (alsoWipeTasksDir) {
-            const tasksDir = path.join(folderAbs, 'tasks');
-            if (existsSync(tasksDir)) {
-              const items = await fs.readdir(tasksDir);
-              for (const f of items) {
-                const ext = path.extname(f).toLowerCase();
-                if (ext === '.md' || ext === '.markdown') {
-                  await fs.unlink(path.join(tasksDir, f));
-                  deletedFiles++;
-                }
-              }
-            }
-          }
-        } catch (e) { errors.push(`${rel}: ${e.message}`); }
-      }
-      return sendJSON(res, 200, { ok: true, deletedMd, deletedFiles, errors });
-    } catch (e) {
-      return sendJSON(res, 500, { error: e.message });
-    }
-  }
-
-  if (pathname === '/api/vault/list-dir' && req.method === 'GET') {
-    // Browse the filesystem to help pick a vault folder
-    const requested = parsedUrl.searchParams.get('path') || os.homedir();
-    const dir = expandPath(requested);
-    try {
-      const items = await fs.readdir(dir, { withFileTypes: true });
-      const folders = items
-        .filter(i => i.isDirectory() && !i.name.startsWith('.'))
-        .map(i => ({
-          name: i.name,
-          path: path.join(dir, i.name),
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      // Detect if this folder is itself a vault
-      const isVault = items.some(i => i.name === '.obsidian' && i.isDirectory());
-      return sendJSON(res, 200, {
-        path: dir,
-        parent: path.dirname(dir) === dir ? null : path.dirname(dir),
-        folders,
-        isVault,
-      });
-    } catch (e) {
-      return sendJSON(res, 400, { error: e.message });
     }
   }
 

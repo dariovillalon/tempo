@@ -1,18 +1,17 @@
 # Tempo
 
-Tu dashboard local-first para organizar proyectos, trackear tiempo, manejar tareas y pensar en pizarras. Todo guardado en tu disco. Cero dependencias externas.
+Tu dashboard local-first para organizar el día, trackear tiempo, manejar tareas y leer tu vault de Obsidian. Todo guardado en tu disco. Cero dependencias externas.
 
 ## ¿Qué tiene?
 
-- **Hoy** — saludo, métricas del día (tracked, pomodoros, tareas en curso, racha), plan de hoy, bloques del día, alertas de proyectos en riesgo, mini-chart de la semana.
-- **Dashboard** — portfolio de proyectos con progreso, salud y descripción; chart de tiempo de los últimos 7 días con distribución por proyecto; feed de actividad reciente.
-- **Calendario** — vista semanal con drag-to-create. Hacé click y arrastrá sobre la grilla para crear bloques. Color por proyecto.
-- **Board** — kanban de 5 columnas (Inbox, Por hacer, En curso, Esperando, Hecho), filtros por proyecto y prioridad, drag-and-drop. Indica vencidas.
+- **Hoy** — saludo, métricas del día (tracked, pomodoros, tareas en curso, racha), plan de hoy, bloques del día, mini-chart de la semana.
+- **Dashboard** — chart de tiempo de los últimos 7 días, lo que pide atención y feed de actividad reciente.
+- **Calendario** — vista semanal con drag-to-create. Hacé click y arrastrá sobre la grilla para crear bloques.
+- **Board** — kanban de 5 columnas (Inbox, Por hacer, En curso, Esperando, Hecho), filtros por prioridad, persona y tag, drag-and-drop. Indica vencidas.
 - **Pizarra** — múltiples pizarras con post-its arrastrables, 6 colores, edición inline. Doble-click para crear, click derecho para cambiar color.
 - **Pomodoro** — timer circular con presets (foco/break/largo), historial visual de los últimos 7 días, asociar pomodoros a una tarea, notificaciones.
-- **Notas** — dos pestañas: notas **locales** (guardadas por Tempo en `data/notes/`, asociables a un proyecto, editor markdown inline con autosave) y, si conectaste un vault, exploración de **Obsidian** con edición y preview. Las notas locales no necesitan Obsidian.
+- **Obsidian** — lector del vault: notas con búsqueda, últimos cambios, grafo de links y tablero de tickets. Editable cuando corre en la máquina del vault; en la nube, copia de solo lectura.
 - **Ajustes** — nombre, tema (oscuro/claro), día y meta semanal, parámetros de pomodoro, conectar/desconectar vault, exportar/importar JSON con todo el estado y notas.
-- **Detalle de proyecto** — página por proyecto: progreso, tiempo trackeado, pomodoros, chart de los últimos 14 días, tareas agrupadas por estado, actividad.
 - **Captura rápida (⌘K)** — palette tipo Linear: tipeá una tarea para crearla, o `/board`, `/hoy`, `/calendar`, etc.
 
 ## Cómo empezar
@@ -33,18 +32,18 @@ Abrí `http://localhost:7777`.
 
 ### Conectar Obsidian
 
-1. Click en "Notas" en la barra lateral.
-2. Click en "Conectar carpeta".
-3. Tempo busca vaults en lugares conocidos (`~/Documents`, `~/Obsidian`, iCloud, etc.). Elegí uno o pegá la ruta a mano.
-4. Listo: ya podés explorar tus notas con preview markdown.
+1. Entrá a "Ajustes".
+2. En "Obsidian", click en "Conectar".
+3. Tempo sugiere los vaults que abriste en Obsidian. Elegí uno o pegá la ruta a mano.
+4. Listo: las notas están en la pestaña Obsidian.
 
 ## ¿Dónde se guardan los datos?
 
 Todo en `./data/` dentro de la carpeta de Tempo:
 
-- `data/state.json` — proyectos, tareas, bloques, pomodoros, pizarras, actividad
+- `data/state.json` — tareas, bloques, pomodoros, pizarras, actividad
 - `data/config.json` — ruta del vault de Obsidian
-- `data/notes/` — una nota local por archivo `<id>.md` con frontmatter (título, proyecto, timestamps)
+- `data/notes/` — una nota local por archivo `<id>.md` con frontmatter (título, timestamps)
 - `data/backups/` — snapshots automáticos de los últimos 20 estados (cada 60s)
 
 Estos archivos están en `.gitignore` por defecto. Tu data nunca se sube a ningún lado.
@@ -53,9 +52,9 @@ Estos archivos están en `.gitignore` por defecto. Tu data nunca se sube a ning�
 
 | Atajo | Acción |
 |-------|--------|
-| `⌘K` / `Ctrl+K` | Búsqueda global (tareas, notas, proyectos, comandos) |
+| `⌘K` / `Ctrl+K` | Búsqueda global (tareas, notas, comandos) |
 | `/` | Captura rápida |
-| `g` + `t/d/c/b/p/n/w/s` | Navegar entre vistas (Hoy, Dashboard, Calendar, Board, Pomodoro, Notas, Pizarra, Ajustes) |
+| `g` + `t/d/c/b/p/o/f/m/w/s` | Navegar entre vistas (Hoy, Dashboard, Calendar, Board, Pomodoro, Obsidian, Fitness, Mi tiempo, Pizarra, Ajustes) |
 | `n` | Nueva tarea |
 | `?` | Cheatsheet de atajos |
 | `Esc` | Cerrar modal |
@@ -104,8 +103,9 @@ tempo/
 │       ├── router.js
 │       ├── utils.js
 │       ├── icons.js
+│       ├── obsidian/    # Markdown de Obsidian y grafo
 │       ├── components/  # Modales, toast, quick capture
-│       └── views/       # today, dashboard, calendar, board, whiteboard, pomodoro, notes, project
+│       └── views/       # today, dashboard, calendar, board, whiteboard, pomodoro, obsidian…
 └── data/                # Tu data (no se commitea)
 ```
 

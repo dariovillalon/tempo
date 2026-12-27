@@ -30,57 +30,17 @@ export const api = {
                     body: JSON.stringify({ path })
                   }).then(json),
   disconnectVault: () => fetch('/api/vault', { method: 'DELETE' }).then(json),
-  getVaultTree:  () => fetch('/api/vault/tree').then(json),
-  getVaultFile:  (path) => fetch('/api/vault/file?path=' + encodeURIComponent(path)).then(json),
-  saveVaultFile: (path, content) => fetch('/api/vault/save', {
+  getObsidian:   (fresh = false) => fetch('/api/obsidian' + (fresh ? '?fresh=1' : '')).then(json),
+  getObsidianNote: (path) => fetch('/api/obsidian/note?path=' + encodeURIComponent(path)).then(json),
+  searchObsidian: (q) => fetch('/api/obsidian/search?q=' + encodeURIComponent(q)).then(json),
+  // baseMtime: la versión que se estaba editando; si cambió en el vault, el server responde 409
+  saveVaultFile: (path, content, baseMtime) => fetch('/api/vault/save', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ path, content })
+                    body: JSON.stringify({ path, content, baseMtime })
                   }).then(json),
   suggestVaults: () => fetch('/api/vault/suggest').then(json),
-  listDir:       (path) => fetch('/api/vault/list-dir?path=' + encodeURIComponent(path || '')).then(json),
 
-  // Obsidian project sync
-  listProjects:  (rel = 'Projects') => fetch('/api/vault/list-projects?path=' + encodeURIComponent(rel)).then(json),
-  standardizeProject: (data) => fetch('/api/vault/standardize-project', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data),
-                  }).then(json),
-  importProjects: (items) => fetch('/api/vault/import-projects', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ items }),
-                  }).then(json),
-  syncTasks:     (folder, name, tasks) => fetch('/api/vault/sync-tasks', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ folder, name, tasks }),
-                  }).then(json),
-  cleanLegacyTasks: (folders, alsoWipeTasksDir = false) => fetch('/api/vault/clean-legacy-tasks', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ folders, alsoWipeTasksDir }),
-                  }).then(json),
-  listVaultTasks: (folder) => fetch('/api/vault/list-tasks?folder=' + encodeURIComponent(folder)).then(json),
-  searchVault:    (q) => fetch('/api/search?q=' + encodeURIComponent(q)).then(json),
-
-  // Local notes
-  listNotes:     () => fetch('/api/notes').then(json),
-  getNote:       (id) => fetch('/api/notes/' + encodeURIComponent(id)).then(json),
-  createNote:    (data) => fetch('/api/notes', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data),
-                  }).then(json),
-  updateNote:    (id, data) => fetch('/api/notes/' + encodeURIComponent(id), {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data),
-                  }).then(json),
-  deleteNote:    (id) => fetch('/api/notes/' + encodeURIComponent(id), {
-                    method: 'DELETE',
-                  }).then(json),
 
   // Google Calendar (iCal subscriptions, multiple)
   getCalendarUrls: () => fetch('/api/calendar/urls').then(json),

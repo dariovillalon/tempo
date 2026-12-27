@@ -6,7 +6,7 @@ import { renderCalendar }   from './views/calendar.js';
 import { renderBoard }      from './views/board.js';
 import { renderWhiteboard } from './views/whiteboard.js';
 import { renderPomodoro }   from './views/pomodoro.js';
-import { renderNotes }      from './views/notes.js';
+import { renderObsidian }   from './views/obsidian.js';
 import { renderBtcAlerts }  from './views/btcAlerts.js';
 import { renderFitness }    from './views/fitness.js';
 import { renderMyTime }     from './views/mytime.js';
@@ -15,10 +15,8 @@ import { renderPromos }     from './views/promos.js';
 import { renderFlights }    from './views/flights.js';
 import { renderPayroll }    from './views/payroll.js';
 import { renderTodos }      from './views/todos.js';
-import { renderProject }    from './views/project.js';
 import { renderSettings }   from './views/settings.js';
 import { setLastUsed, state } from './state.js';
-import { expandSidebarProject } from './components/projectModal.js';
 import { closeAllModals } from './components/modal.js';
 import { isQuickCaptureOpen, closeQuickCapture } from './components/quickCapture.js';
 import { isFocusModeOpen, exitFocusMode } from './components/focusMode.js';
@@ -30,7 +28,7 @@ const TITLES = {
   board: 'Board',
   whiteboard: 'Pizarra',
   pomodoro: 'Pomodoro',
-  notes: 'Notas',
+  obsidian: 'Obsidian',
   btcAlerts: 'BTC Alerts',
   fitness: 'Fitness',
   mytime: 'Mi tiempo',
@@ -61,7 +59,7 @@ const renderView = (route) => {
   const [base, ...rest] = route.split('/');
   const arg = rest.join('/');
 
-  let title = TITLES[base] || 'Tempo';
+  const title = TITLES[base] || 'Tempo';
 
   switch (base) {
     case 'today':      renderToday(root); break;
@@ -70,7 +68,7 @@ const renderView = (route) => {
     case 'board':      renderBoard(root); break;
     case 'whiteboard': renderWhiteboard(root); break;
     case 'pomodoro':   renderPomodoro(root); break;
-    case 'notes':      renderNotes(root, arg); break;
+    case 'obsidian':   renderObsidian(root, arg); break;
     case 'btcAlerts':  renderBtcAlerts(root); break;
     case 'fitness':    renderFitness(root); break;
     case 'mytime':     renderMyTime(root); break;
@@ -79,13 +77,6 @@ const renderView = (route) => {
     case 'flights':    renderFlights(root); break;
     case 'payroll':    renderPayroll(root); break;
     case 'todos':      renderTodos(root); break;
-    case 'project': {
-      title = renderProject(root, arg) || 'Proyecto';
-      // expand any ancestor in the sidebar so this subproject is visible
-      let cursor = state.projects.find(p => p.id === arg);
-      while (cursor?.parentId) { expandSidebarProject(cursor.parentId); cursor = state.projects.find(p => p.id === cursor.parentId); }
-      break;
-    }
     case 'settings':   renderSettings(root); break;
     default:           renderToday(root);
   }
@@ -97,30 +88,29 @@ const renderView = (route) => {
   document.querySelectorAll('.nav-btn[data-route]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.route === base);
   });
-
-  document.querySelectorAll('.project-pill').forEach(pill => {
-    pill.classList.toggle('active', base === 'project' && pill.dataset.id === arg);
-  });
 };
 
-// ----- Rutas en la URL (#bills, #project/<id>) -----
+// ----- Rutas en la URL (#bills, #obsidian/nota/<ruta>) -----
 // Sin historial, el gesto "atrás" del celular cerraba la PWA. Cada vista apila
 // una entrada; atrás vuelve a la anterior y, si hay algo abierto encima (modal,
 // captura rápida, menú lateral), primero lo cierra y se queda en la vista.
 const hashFor = (route) => '#' + route.split('/').map(encodeURIComponent).join('/');
-const isKnownRoute = (route) => {
-  const [base, id] = route.split('/');
-  return base === 'project' ? !!id : Object.hasOwn(TITLES, base);
-};
+const isKnownRoute = (route) => Object.hasOwn(TITLES, route.split('/')[0]);
+// 'notes' era la vista vieja del vault: los links y la última vista guardada siguen sirviendo.
+const canonical = (route) => (route === 'notes' ? 'obsidian' : route);
 const routeFromHash = () => {
   const raw = location.hash.replace(/^#\/?/, '');
   if (!raw) return '';
   let route;
-  try { route = raw.split('/').map(decodeURIComponent).join('/'); } catch { return ''; }
+  try { route = canonical(raw.split('/').map(decodeURIComponent).join('/')); } catch { return ''; }
   return isKnownRoute(route) ? route : '';
 };
 // Vista de arranque: la del link (#...) gana sobre la última usada en este dispositivo.
-export const initialRoute = () => routeFromHash() || state.lastUsed?.view || 'today';
+// La guardada puede ser de una vista que ya no existe (project/<id>): en ese caso, Hoy.
+export const initialRoute = () => {
+  const last = canonical(state.lastUsed?.view || '');
+  return routeFromHash() || (isKnownRoute(last) ? last : 'today');
+};
 
 const writeHistory = (route, replace) => {
   try { history[replace ? 'replaceState' : 'pushState']({ route }, '', hashFor(route)); }
