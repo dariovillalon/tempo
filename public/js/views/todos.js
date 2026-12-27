@@ -2,7 +2,7 @@
 // El orden de state.todos.items es el orden en pantalla (dentro de cada categoría);
 // arrastrar desde ⋮⋮ reordena y también mueve entre categorías.
 
-import { state, mutate } from '../state.js';
+import { state, mutate, addTodo, setTodoDone } from '../state.js';
 import { uid, escapeHtml } from '../utils.js';
 import { toast } from '../components/toast.js';
 
@@ -45,13 +45,8 @@ const itemsOf = (catId) => state.todos.items.filter(i => (i.catId || null) === (
 // ----- Mutaciones -----
 const addItem = (catId, text) => {
   refocus = `[data-tadd="${keyOf(catId)}"]`;
-  mutate(s => { s.todos.items.push({ id: uid(), text, done: false, catId: catId || null, createdAt: Date.now(), doneAt: null }); });
+  addTodo(text, catId);
 };
-const toggleDone = (id) => mutate(s => {
-  const it = s.todos.items.find(i => i.id === id); if (!it) return;
-  it.done = !it.done;
-  it.doneAt = it.done ? Date.now() : null;
-});
 const patchText = (id, text) => mutate(s => { const it = s.todos.items.find(i => i.id === id); if (it) it.text = text; });
 // El ✕ queda a un toque en el celular: borrar avisa con "Deshacer" en vez de confirmar.
 const delItem = (id) => {
@@ -267,7 +262,7 @@ export const renderTodos = (root) => {
     const text = el.value.trim(); if (!text) return;
     addItem(catOf(el.dataset.tadd), text);
   }));
-  all('[data-tdone]').forEach(c => c.addEventListener('change', () => toggleDone(c.dataset.tdone)));
+  all('[data-tdone]').forEach(c => c.addEventListener('change', () => setTodoDone(c.dataset.tdone, c.checked)));
   all('[data-tdel]').forEach(b => b.addEventListener('click', () => delItem(b.dataset.tdel)));
   all('[data-ttext]').forEach(el => {
     // Textarea y no input: un pendiente largo se lee entero en vez de cortarse

@@ -1,15 +1,10 @@
 // router.js — view switcher
 
 import { renderToday }      from './views/today.js';
-import { renderDashboard }  from './views/dashboard.js';
-import { renderCalendar }   from './views/calendar.js';
-import { renderBoard }      from './views/board.js';
-import { renderWhiteboard } from './views/whiteboard.js';
 import { renderPomodoro }   from './views/pomodoro.js';
 import { renderObsidian }   from './views/obsidian.js';
 import { renderBtcAlerts }  from './views/btcAlerts.js';
 import { renderFitness }    from './views/fitness.js';
-import { renderMyTime }     from './views/mytime.js';
 import { renderBills }      from './views/bills.js';
 import { renderPromos }     from './views/promos.js';
 import { renderFlights }    from './views/flights.js';
@@ -23,15 +18,10 @@ import { isFocusModeOpen, exitFocusMode } from './components/focusMode.js';
 
 const TITLES = {
   today: 'Hoy',
-  dashboard: 'Dashboard',
-  calendar: 'Agenda',
-  board: 'Board',
-  whiteboard: 'Pizarra',
   pomodoro: 'Pomodoro',
   obsidian: 'Obsidian',
   btcAlerts: 'BTC Alerts',
   fitness: 'Fitness',
-  mytime: 'Mi tiempo',
   bills: 'Cuentas',
   promos: 'Promociones',
   flights: 'Vuelos',
@@ -63,15 +53,10 @@ const renderView = (route) => {
 
   switch (base) {
     case 'today':      renderToday(root); break;
-    case 'dashboard':  renderDashboard(root); break;
-    case 'calendar':   renderCalendar(root); break;
-    case 'board':      renderBoard(root); break;
-    case 'whiteboard': renderWhiteboard(root); break;
     case 'pomodoro':   renderPomodoro(root); break;
     case 'obsidian':   renderObsidian(root, arg); break;
     case 'btcAlerts':  renderBtcAlerts(root); break;
     case 'fitness':    renderFitness(root); break;
-    case 'mytime':     renderMyTime(root); break;
     case 'bills':      renderBills(root); break;
     case 'promos':     renderPromos(root); break;
     case 'flights':    renderFlights(root); break;
@@ -106,7 +91,7 @@ const routeFromHash = () => {
   return isKnownRoute(route) ? route : '';
 };
 // Vista de arranque: la del link (#...) gana sobre la última usada en este dispositivo.
-// La guardada puede ser de una vista que ya no existe (project/<id>): en ese caso, Hoy.
+// La guardada puede ser de una vista que ya no existe (Agenda, Board…): en ese caso, Hoy.
 export const initialRoute = () => {
   const last = canonical(state.lastUsed?.view || '');
   return routeFromHash() || (isKnownRoute(last) ? last : 'today');

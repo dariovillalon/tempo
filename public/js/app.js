@@ -5,16 +5,12 @@ import { state, initState, subscribe, getSaveStatus, reloadState } from './state
 import { router, initialRoute } from './router.js';
 import { fmtDate } from './utils.js';
 import { initModals } from './components/modal.js';
-import { initBlockModal } from './components/blockModal.js';
-import { initTaskModal } from './components/taskModal.js';
 import { initVaultModal } from './components/vaultModal.js';
-import { initQuickCapture } from './components/quickCapture.js';
+import { initQuickCapture, openQuickCapture } from './components/quickCapture.js';
 import { initReviewModal } from './components/reviewModal.js';
 import { initFocusMode } from './components/focusMode.js';
-import { startNotifications, requestNotifPermission } from './notifications.js';
 import { startGlobalTicker } from './views/pomodoro.js';
 import { toast } from './components/toast.js';
-import { openTaskModal } from './components/taskModal.js';
 import { applyTheme } from './theme.js';
 
 // Vistas que no se redibujan cuando cambia el estado: el pomodoro lleva su propio reloj
@@ -42,12 +38,9 @@ const updateChrome = () => {
     saveEl.title = s === 'saving' ? 'Guardando...' : (s === 'error' ? 'Error al guardar' : 'Sincronizado');
   }
 
-  // Board count badge
-  const badge = document.getElementById('nav-board-count');
-  if (badge) {
-    const n = state.tasks.filter(t => t.state !== 'done').length;
-    badge.textContent = String(n);
-  }
+  // Pendientes abiertos, al lado del nombre en el menú
+  const badge = document.getElementById('nav-todos-count');
+  if (badge) badge.textContent = String(state.todos.items.filter(i => !i.done).length);
 };
 
 const main = async () => {
@@ -72,8 +65,6 @@ const main = async () => {
 
   // Wire components
   initModals();
-  initBlockModal();
-  initTaskModal();
   initVaultModal();
   initQuickCapture();
   initReviewModal();
@@ -89,9 +80,6 @@ const main = async () => {
 
   // Pomodoro mini display ticker
   startGlobalTicker();
-
-  // Desktop notifications for upcoming meetings (idempotent — uses Permission API)
-  if (state.settings?.notifEnabled !== false) startNotifications();
 
   // Initial route
   router.go(initialRoute());
@@ -121,7 +109,7 @@ const main = async () => {
   });
 
   // Helpful shortcut: open Quick Capture from search field everywhere
-  // + vim-style 'g' prefix for navigation, 'n' for new task, '?' for cheatsheet
+  // + vim-style 'g' prefix for navigation, 'n' for a new pendiente, '?' for cheatsheet
   const isTyping = () => {
     const a = document.activeElement;
     if (!a) return false;
@@ -132,9 +120,8 @@ const main = async () => {
   let gWaiting = false;
   let gTimer = null;
   const G_MAP = {
-    t: 'today', d: 'dashboard', c: 'calendar', b: 'board',
-    p: 'pomodoro', o: 'obsidian', n: 'obsidian', w: 'whiteboard', s: 'settings',
-    f: 'fitness', m: 'mytime',
+    t: 'today', h: 'today', l: 'todos', p: 'pomodoro', o: 'obsidian', n: 'obsidian',
+    f: 'fitness', c: 'bills', v: 'flights', s: 'settings',
   };
   document.addEventListener('keydown', (e) => {
     if (isTyping()) return;
@@ -153,19 +140,14 @@ const main = async () => {
       gTimer = setTimeout(() => { gWaiting = false; }, 800);
       return;
     }
-    if (e.key === '/') {
+    if (e.key === '/' || e.key === 'n') {
       e.preventDefault();
-      document.getElementById('quick-capture-btn').click();
-      return;
-    }
-    if (e.key === 'n') {
-      e.preventDefault();
-      openTaskModal({ state: 'inbox' });
+      openQuickCapture();
       return;
     }
     if (e.key === '?') {
       e.preventDefault();
-      toast('g y después: t Hoy, c Agenda, b Board, p Pomodoro, o Obsidian, f Fitness · n nueva tarea · pizarra: V/S/R/O/T/C/A y ⌘Z deshacer · ⌘K búsqueda', 'info');
+      toast('g y después: h Hoy, l Pendientes, p Pomodoro, o Obsidian, f Fitness, c Cuentas, v Vuelos · n nuevo pendiente · ⌘K búsqueda', 'info');
     }
   });
 

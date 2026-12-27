@@ -87,14 +87,6 @@ export const minsToHrs = (mins) => {
   return `${h}h ${m}m`;
 };
 
-export const minsBetween = (start, end) => {
-  if (!start || !end || !start.includes(':') || !end.includes(':')) return 0;
-  const [sh, sm] = start.split(':').map(Number);
-  const [eh, em] = end.split(':').map(Number);
-  if ([sh, sm, eh, em].some(n => !Number.isFinite(n))) return 0;
-  return (eh * 60 + em) - (sh * 60 + sm);
-};
-
 export const minsFromHHMM = (hhmm) => {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;

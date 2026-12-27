@@ -1,21 +1,14 @@
 // pomodoro.js — focus timer
 
-import {
-  state, logPomodoro, updatePomodoroSettings,
-  addTaskComment, deleteTaskComment,
-} from '../state.js';
-import { todayKey, addDays, dayName } from '../utils.js';
-import { escapeHtml } from '../utils.js';
-import { toast } from '../components/toast.js';
+import { state, logPomodoro, openTodos } from '../state.js';
+import { todayKey, addDays, dayName, escapeHtml } from '../utils.js';
 
 let timer = {
   running: false,
   mode: 'focus',     // 'focus' | 'short' | 'long'
   remainingMs: 25 * 60 * 1000,
   totalMs: 25 * 60 * 1000,
-  taskId: null,
-  label: null,       // etiqueta libre (ej: un bloque de trabajo sin tarea)
-  projectId: null,
+  todoId: null,      // el pendiente en el que estás, si elegiste uno
   startedAt: null,
   intervalId: null,
   cycleCount: 0,
@@ -89,7 +82,7 @@ const updateFloatingMini = () => {
   const prog = el.querySelector('#pom-float-progress');
   const toggle = el.querySelector('#pom-float-toggle');
   if (time) time.textContent = formatTime(timer.remainingMs);
-  if (label) label.textContent = (timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Pausa larga' : 'Pausa corta')) + (timer.label ? ' · ' + timer.label : '');
+  if (label) label.textContent = timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Pausa larga' : 'Pausa corta');
   if (toggle) toggle.textContent = timer.running ? '⏸' : '▶';
   const C = 2 * Math.PI * 10;
   const ratio = timer.totalMs ? (1 - timer.remainingMs / timer.totalMs) : 0;
@@ -121,6 +114,8 @@ const tick = () => {
 };
 
 const start = () => {
+  // Arranca siempre con un click: es cuando el navegador deja pedir el permiso para avisar al final
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   timer.running = true;
   timer.startedAt = Date.now();
   timer._lastTick = Date.now();
@@ -143,8 +138,7 @@ const finish = () => {
   if (timer.mode === 'focus') {
     logPomodoro({
       duration: state.pomodoroSettings?.focus || 25,
-      taskId: timer.taskId,
-      projectId: timer.projectId,
+      todoId: timer.todoId,
       type: 'focus',
     });
     timer.cycleCount++;
@@ -161,18 +155,15 @@ const finish = () => {
 
 const notify = () => {
   try {
-    if ('Notification' in window) {
-      if (Notification.permission === 'granted') {
-        new Notification('Tempo', { body: timer.mode === 'focus' ? '¡Foco completado! Tomate una pausa.' : 'Pausa terminada, volvé al foco.' });
-      } else if (Notification.permission !== 'denied') {
-        Notification.requestPermission();
-      }
+    if ('Notification' in window && Notification.permission === 'granted') {
+      // finish() ya pasó al modo que sigue: si ahora toca foco, lo que terminó fue la pausa
+      new Notification('Tempo', { body: timer.mode === 'focus' ? 'Pausa terminada, volvé al foco.' : '¡Foco completado! Tomate una pausa.' });
     }
   } catch {}
   // Alarma: secuencia de beeps para que se escuche bien
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const baseFreq = timer.mode === 'focus' ? 880 : 523; // foco terminó = más agudo
+    const baseFreq = timer.mode === 'focus' ? 523 : 880; // terminó el foco = más agudo
     const beeps = 4;
     const beepDur = 0.25;
     const gap = 0.12;
@@ -200,52 +191,6 @@ const rerender = () => {
     paint(lastRoot, /*partial*/ true);
   }
   updateMiniDisplay();
-};
-
-const fmtCommentTime = (ts) => {
-  const d = new Date(ts);
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const yest = new Date(today); yest.setDate(yest.getDate() - 1);
-  const stampDay = new Date(d); stampDay.setHours(0, 0, 0, 0);
-  let datePart;
-  if (stampDay.getTime() === today.getTime()) datePart = 'Hoy';
-  else if (stampDay.getTime() === yest.getTime()) datePart = 'Ayer';
-  else datePart = d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
-  const timePart = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return `${datePart} · ${timePart}`;
-};
-
-// Refresh just the comment list (and count), without touching the textarea —
-// so adding a comment doesn't blow away whatever the user is typing next.
-const refreshCommentList = (root) => {
-  const list = root.querySelector('#pom-comments-list');
-  const count = root.querySelector('#pom-comments-count');
-  if (!list) return;
-  const t = timer.taskId ? state.tasks.find(x => x.id === timer.taskId) : null;
-  const comments = t ? (t.comments || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)) : [];
-  if (count) count.textContent = comments.length ? `· ${comments.length}` : '';
-  if (!comments.length) {
-    list.innerHTML = `<div class="muted text-sm" style="padding:4px 0">Sin comentarios todavía.</div>`;
-    return;
-  }
-  // Show only the latest 5 inline — the full list lives in the task modal.
-  list.innerHTML = comments.slice(0, 5).map(c => `
-    <div class="pom-comment" data-cid="${escapeHtml(c.id)}">
-      <div class="pom-comment-h">
-        <span class="pom-comment-time">${escapeHtml(fmtCommentTime(c.ts))}</span>
-        <button class="pom-comment-x" data-rm="${escapeHtml(c.id)}" title="Borrar comentario">×</button>
-      </div>
-      <div class="pom-comment-text">${escapeHtml(c.text || '')}</div>
-    </div>
-  `).join('');
-  list.querySelectorAll('[data-rm]').forEach(btn => btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const cid = btn.dataset.rm;
-    if (!timer.taskId) return;
-    if (!confirm('¿Borrar comentario?')) return;
-    deleteTaskComment(timer.taskId, cid);
-    refreshCommentList(root);
-  }));
 };
 
 export const renderPomodoro = (root) => {
@@ -291,7 +236,9 @@ const paint = (root, partial) => {
     return { date: d, key: k, count: pomos.length };
   });
 
-  const tasks = state.tasks.filter(t => t.state !== 'done' && t.state !== 'archived');
+  const todos = openTodos();
+  // El elegido se pudo haber marcado hecho o borrado en Pendientes
+  if (timer.todoId && !todos.some(t => t.id === timer.todoId)) timer.todoId = null;
 
   root.innerHTML = `
     <div class="pom-wrap">
@@ -320,29 +267,13 @@ const paint = (root, partial) => {
         <button class="btn btn-ghost pom-btn-big" id="pom-skip">Saltar</button>
       </div>
 
-      ${(timer.label && !timer.taskId) ? `<div class="pom-block-label">💼 Trabajando en: <b>${escapeHtml(timer.label)}</b></div>` : ''}
-
       <div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap;justify-content:center">
-        <label style="font-size:11px;color:var(--text-3);text-transform:uppercase">Tarea actual</label>
-        <select class="select" id="pom-task" style="min-width:280px">
-          <option value="">— ninguna —</option>
-          ${tasks.map(t => {
-            const lab = (t.text || '').slice(0, 60);
-            return `<option value="${t.id}" ${timer.taskId === t.id ? 'selected' : ''}>${escapeHtml(lab)}</option>`;
-          }).join('')}
+        <label style="font-size:11px;color:var(--text-3);text-transform:uppercase" for="pom-todo">Pendiente</label>
+        <select class="select" id="pom-todo" style="width:280px;max-width:100%">
+          <option value="">— ninguno —</option>
+          ${todos.map(t => `<option value="${t.id}" ${timer.todoId === t.id ? 'selected' : ''}>${escapeHtml(t.text.slice(0, 60))}</option>`).join('')}
         </select>
-        <button class="btn btn-secondary btn-sm" id="pom-focus-mode" title="Pantalla completa con timer, oculta todo lo demás" ${timer.taskId ? '' : 'disabled style="opacity:.5"'}>🎯 Modo foco</button>
-      </div>
-
-      <div class="pom-comments-block" id="pom-comments-block" style="${timer.taskId ? '' : 'display:none'}">
-        <div class="pom-comments-head">
-          <span class="pom-comments-label">Comentarios <span class="muted" id="pom-comments-count"></span></span>
-        </div>
-        <div class="pom-comment-input">
-          <textarea id="pom-comment-new" class="textarea" rows="2" placeholder="Anotá algo sobre lo que estás haciendo… (⌘/Ctrl+Enter para guardar)"></textarea>
-          <button class="btn btn-primary btn-sm" id="pom-comment-add">Agregar</button>
-        </div>
-        <div class="pom-comments-list" id="pom-comments-list"></div>
+        <button class="btn btn-secondary btn-sm" id="pom-focus-mode" title="Pantalla completa con timer, oculta todo lo demás" ${timer.todoId ? '' : 'disabled style="opacity:.5"'}>🎯 Modo foco</button>
       </div>
 
       <div class="pom-history">
@@ -377,43 +308,16 @@ const paint = (root, partial) => {
   root.querySelector('#pom-skip').addEventListener('click', () => {
     finish();
   });
-  root.querySelector('#pom-task').addEventListener('change', (e) => {
-    timer.taskId = e.target.value || null;
-    const t = timer.taskId ? state.tasks.find(x => x.id === timer.taskId) : null;
-    timer.projectId = t?.projectId || null;
+  root.querySelector('#pom-todo').addEventListener('change', (e) => {
+    timer.todoId = e.target.value || null;
     paint(root, false);
   });
-  const fmBtn = root.querySelector('#pom-focus-mode');
-  if (fmBtn) fmBtn.addEventListener('click', async () => {
-    if (!timer.taskId) return;
+  root.querySelector('#pom-focus-mode').addEventListener('click', async () => {
+    if (!timer.todoId) return;
     // Lazy import to avoid circular dep with focusMode → pomodoro
     const { enterFocusMode } = await import('../components/focusMode.js');
-    enterFocusMode(timer.taskId);
+    enterFocusMode(timer.todoId);
   });
-
-  // Comments wiring (only meaningful when a task is selected, but we wire it
-  // unconditionally — the block hides itself if there is no task).
-  const submitComment = () => {
-    if (!timer.taskId) { toast('Elegí una tarea primero', 'error'); return; }
-    const ta = root.querySelector('#pom-comment-new');
-    const text = ta?.value || '';
-    if (!text.trim()) return;
-    addTaskComment(timer.taskId, text);
-    if (ta) ta.value = '';
-    refreshCommentList(root);
-    toast('Comentario agregado', 'success');
-  };
-  const addBtn = root.querySelector('#pom-comment-add');
-  if (addBtn) addBtn.addEventListener('click', submitComment);
-  const newTa = root.querySelector('#pom-comment-new');
-  if (newTa) newTa.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-      e.preventDefault();
-      submitComment();
-    }
-  });
-  // First paint of the recent comments list
-  refreshCommentList(root);
 };
 
 // Topbar mini-control: clicking it goes to pomodoro view (handled in app.js)
@@ -424,32 +328,12 @@ export const startGlobalTicker = () => {
   setInterval(updateMiniDisplay, 1000);
 };
 
-// Public helper: kick off a focus pomodoro tied to a specific task. Switches the
-// timer to focus mode, attributes time to the task, and starts it.
-// If a session is already running, it just re-targets to this task without
-// resetting the time, so you don't lose progress.
-export const startPomodoroForTask = (taskId) => {
-  const task = taskId ? state.tasks.find(t => t.id === taskId) : null;
-  if (!task) return;
-  timer.taskId = task.id;
-  timer.projectId = task.projectId || null;
-  timer.label = null;
+// Arranca un foco para un pendiente. Si ya hay una sesión corriendo solo cambia
+// el pendiente, sin reiniciar el tiempo.
+export const startPomodoroForTodo = (todoId) => {
+  timer.todoId = todoId;
   if (!timer.running) {
-    if (timer.mode !== 'focus') setMode('focus');
-    if (timer.remainingMs <= 0) setMode('focus');
-    start();
-  }
-  rerender();
-};
-
-// Lanza un pomodoro de foco para un bloque de trabajo (sin tarea), con una etiqueta libre.
-export const startPomodoroForBlock = (label, projectId) => {
-  timer.taskId = null;
-  timer.projectId = projectId || null;
-  timer.label = label || 'Bloque de trabajo';
-  if (!timer.running) {
-    if (timer.mode !== 'focus') setMode('focus');
-    if (timer.remainingMs <= 0) setMode('focus');
+    if (timer.mode !== 'focus' || timer.remainingMs <= 0) setMode('focus');
     start();
   }
   rerender();
@@ -461,8 +345,7 @@ export const getTimerState = () => ({
   mode: timer.mode,
   remainingMs: timer.remainingMs,
   totalMs: timer.totalMs,
-  taskId: timer.taskId,
-  projectId: timer.projectId,
+  todoId: timer.todoId,
 });
 export const toggleTimer = () => { if (timer.running) pause(); else start(); rerender(); };
 export const skipTimer  = () => { finish(); };
