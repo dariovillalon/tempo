@@ -1400,7 +1400,7 @@ body.focus-on { overflow: hidden; }
   .fit-grid { gap: 9px; }
   .fit-tile { padding: 11px 12px; }
   .fit-tile-val { font-size: 20px; }
-  
+
   .card { padding: 14px; }
 }
 @media (max-width: 480px) {
