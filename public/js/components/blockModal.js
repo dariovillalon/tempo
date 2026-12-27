@@ -8,14 +8,7 @@ import { todayKey } from '../utils.js';
 let editingId = null;
 let editingDate = null;
 
-const fillProjectSelect = () => {
-  const sel = document.getElementById('block-project');
-  sel.innerHTML = '<option value="">— sin proyecto —</option>' +
-    state.projects.filter(p => p.status !== 'archived').map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-};
-
 export const openBlockModal = (data = {}) => {
-  fillProjectSelect();
   editingId = data.id || null;
   editingDate = data.date || todayKey();
 
@@ -25,7 +18,6 @@ export const openBlockModal = (data = {}) => {
   document.getElementById('block-title').value = b?.title || data.title || '';
   document.getElementById('block-start').value = b?.start || data.start || '';
   document.getElementById('block-end').value = b?.end || data.end || '';
-  document.getElementById('block-project').value = b?.projectId || data.projectId || '';
   document.getElementById('block-notes').value = b?.notes || '';
   document.getElementById('block-delete').style.display = b ? '' : 'none';
 
@@ -40,7 +32,6 @@ export const initBlockModal = () => {
       title: document.getElementById('block-title').value.trim(),
       start: document.getElementById('block-start').value,
       end: document.getElementById('block-end').value,
-      projectId: document.getElementById('block-project').value || null,
       notes: document.getElementById('block-notes').value.trim(),
       date: editingDate,
     };

@@ -1,7 +1,6 @@
-// board.js — Kanban view with drag-and-drop, hierarchical project filter,
-// tag filter, search, ticket cloning and bulk archive.
+// board.js — Kanban view with drag-and-drop, tag filter, search, ticket cloning and bulk archive.
 
-import { state, updateTask, findProject, addTask, duplicateTask, archiveDoneTasks, TASK_STATES, getAssignees } from '../state.js';
+import { state, updateTask, addTask, duplicateTask, archiveDoneTasks, TASK_STATES, getAssignees } from '../state.js';
 import { todayKey, escapeHtml, fromKey, addDays } from '../utils.js';
 import { openTaskModal } from '../components/taskModal.js';
 import { toast } from '../components/toast.js';
@@ -16,8 +15,6 @@ const snoozeTask = (id, days) => {
   toast(`Snooze ${days}d → ${dd}/${mm}`, 'success');
 };
 
-let projectFilter = 'all';   // 'all' | rootProjectId
-let subFilter = 'all';       // 'all' | subprojectId
 let prioFilter = 'all';
 let tagFilter = 'all';       // 'all' | tag string
 let assigneeFilter = 'all';  // 'all' | 'unassigned' | 'Dario' | 'Mariel'
@@ -35,19 +32,6 @@ const collectTags = (scopedTasks) => {
   return [...set].sort();
 };
 
-// Walk a project + descendants. Used to scope tasks under a chosen root.
-const descendantIds = (rootId) => {
-  const out = new Set([rootId]);
-  const walk = (pid) => {
-    for (const c of state.projects.filter(p => p.parentId === pid)) {
-      out.add(c.id);
-      walk(c.id);
-    }
-  };
-  walk(rootId);
-  return out;
-};
-
 const taskHasTag = (t, tag) => {
   if ((t.tags || []).includes(tag)) return true;
   const re = new RegExp(`(?:^|\\s)#${tag}(?![a-z0-9_-])`, 'i');
@@ -61,20 +45,7 @@ export const renderBoard = (root) => {
   const _top = _sc ? _sc.scrollTop : 0;
   if (_sc && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { _sc.scrollTop = _top; });
 
-  const projs = state.projects.filter(p => p.status !== 'archived');
-  const roots = projs.filter(p => !p.parentId);
-
-  if (projectFilter !== 'all' && !roots.find(p => p.id === projectFilter)) projectFilter = 'all';
-  const subs = projectFilter !== 'all' ? projs.filter(p => p.parentId === projectFilter) : [];
-  if (subFilter !== 'all' && !subs.find(p => p.id === subFilter)) subFilter = 'all';
-
-  // Tags discovered from currently scoped tasks (so the filter reflects what's visible)
-  const allowedIdsForTagScan = projectFilter === 'all'
-    ? null
-    : (subFilter !== 'all' ? new Set([subFilter]) : descendantIds(projectFilter));
-  const tagPool = state.tasks
-    .filter(t => allowedIdsForTagScan == null || allowedIdsForTagScan.has(t.projectId));
-  const tags = collectTags(tagPool);
+  const tags = collectTags(state.tasks);
   if (tagFilter !== 'all' && !tags.includes(tagFilter)) tagFilter = 'all';
 
   root.innerHTML = `
@@ -88,16 +59,6 @@ export const renderBoard = (root) => {
     </div>
 
     <div class="board-toolbar">
-      <div class="board-filter-group" id="proj-filter">
-        <button class="board-filter ${projectFilter === 'all' ? 'active' : ''}" data-pf="all">Todos</button>
-        ${roots.map(p => `
-          <button class="board-filter ${projectFilter === p.id ? 'active' : ''}" data-pf="${p.id}">
-            <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${escapeHtml(p.color)};margin-right:5px;vertical-align:middle"></span>
-            ${escapeHtml(p.name)}
-          </button>
-        `).join('')}
-      </div>
-
       <div class="board-filter-group" id="prio-filter">
         <button class="board-filter ${prioFilter === 'all' ? 'active' : ''}" data-prio="all">Toda prioridad</button>
         <button class="board-filter ${prioFilter === 'high' ? 'active' : ''}" data-prio="high">Alta</button>
@@ -116,20 +77,6 @@ export const renderBoard = (root) => {
         <button class="board-filter ${assigneeFilter === 'unassigned' ? 'active' : ''}" data-af="unassigned">Sin asignar</button>
       </div>
     </div>
-
-    ${subs.length ? `
-      <div class="board-toolbar" style="margin-top:-8px">
-        <div class="board-filter-group" id="sub-filter">
-          <button class="board-filter ${subFilter === 'all' ? 'active' : ''}" data-sf="all">Todos los sub</button>
-          ${subs.map(p => `
-            <button class="board-filter ${subFilter === p.id ? 'active' : ''}" data-sf="${p.id}">
-              <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${escapeHtml(p.color)};margin-right:5px;vertical-align:middle"></span>
-              ${escapeHtml(p.name)}
-            </button>
-          `).join('')}
-        </div>
-      </div>
-    ` : ''}
 
     ${tags.length ? `
       <div class="board-toolbar" style="margin-top:-8px">
@@ -150,21 +97,6 @@ export const renderBoard = (root) => {
   `;
 
   // Wire filters
-  root.querySelector('#proj-filter').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-pf]');
-    if (!btn) return;
-    projectFilter = btn.dataset.pf;
-    subFilter = 'all';
-    tagFilter = 'all';
-    renderBoard(root);
-  });
-  const subF = root.querySelector('#sub-filter');
-  if (subF) subF.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-sf]');
-    if (!btn) return;
-    subFilter = btn.dataset.sf;
-    renderBoard(root);
-  });
   root.querySelector('#prio-filter').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-prio]');
     if (!btn) return;
@@ -202,22 +134,8 @@ export const renderBoard = (root) => {
 
   root.querySelector('#add-task-board').addEventListener('click', () => openTaskModal({ state: 'inbox' }));
   root.querySelector('#board-archive-done').addEventListener('click', () => {
-    const scopeId = projectFilter !== 'all'
-      ? (subFilter !== 'all' ? subFilter : null)   // when a root is selected we archive the WHOLE root via its descendants
-      : null;
-    if (scopeId) {
-      // single project — straightforward
-      const n = archiveDoneTasks(scopeId);
-      toast(n ? `Archivé ${n} tarea(s)` : 'No había tareas hechas', n ? 'success' : 'info');
-    } else if (projectFilter !== 'all') {
-      // root + all descendants
-      let total = 0;
-      for (const pid of descendantIds(projectFilter)) total += archiveDoneTasks(pid);
-      toast(total ? `Archivé ${total} tarea(s)` : 'No había tareas hechas', total ? 'success' : 'info');
-    } else {
-      const n = archiveDoneTasks();
-      toast(n ? `Archivé ${n} tarea(s)` : 'No había tareas hechas', n ? 'success' : 'info');
-    }
+    const n = archiveDoneTasks();
+    toast(n ? `Archivé ${n} tarea(s)` : 'No había tareas hechas', n ? 'success' : 'info');
     renderBoard(root);
   });
 
@@ -308,13 +226,8 @@ const matchesSearch = (t) => {
 };
 
 const renderColumn = (col) => {
-  const allowedIds = projectFilter === 'all'
-    ? null
-    : (subFilter !== 'all' ? new Set([subFilter]) : descendantIds(projectFilter));
-
   const tasks = state.tasks
     .filter(t => t.state === col.id)
-    .filter(t => allowedIds == null || allowedIds.has(t.projectId))
     .filter(t => prioFilter === 'all' || t.priority === prioFilter)
     .filter(t => tagFilter === 'all' || taskHasTag(t, tagFilter))
     .filter(t => assigneeFilter === 'all'
@@ -355,7 +268,6 @@ const splitTagsFromText = (text) => {
 };
 
 const renderCard = (t) => {
-  const p = findProject(t.projectId);
   const today = todayKey();
   let dueClass = '';
   let dueText = '';
@@ -370,7 +282,7 @@ const renderCard = (t) => {
 
   let followText = '';
   let followClass = '';
-  if (t.followUpAt) {
+  if (t.followUpAt && t.state !== 'done') {
     if (t.followUpAt < today) { followClass = 'overdue'; followText = '⏰ pendiente'; }
     else if (t.followUpAt === today) { followClass = 'today'; followText = '⏰ hoy'; }
     else {
@@ -402,7 +314,6 @@ const renderCard = (t) => {
           <span>${subDone}/${subs.length}</span>
         </div>` : ''}
       <div class="card-meta">
-        ${p ? `<span class="pill"><span class="dot" style="background:${escapeHtml(p.color)}"></span>${escapeHtml(p.name)}</span>` : ''}
         ${dueText ? `<span class="due-pill ${dueClass}">${escapeHtml(dueText)}</span>` : ''}
         ${followText ? `<span class="due-pill ${followClass}" title="Seguimiento">${escapeHtml(followText)}</span>` : ''}
         ${t.pomodoros ? `<span class="pomos">${t.pomodorosDone || 0}/${t.pomodoros}🍅</span>` : ''}

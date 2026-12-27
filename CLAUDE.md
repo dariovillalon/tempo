@@ -6,7 +6,7 @@ pesajes con OCR de Zepp, pomodoro, agenda, cuentas, notas del vault de Obsidian)
 
 ## Arquitectura (no cambiar sin razón fuerte)
 
-- **Sin build, sin frameworks.** `server.js` (~2.500 líneas, Node ESM, solo builtins `node:` +
+- **Sin build, sin frameworks.** `server.js` (~2.650 líneas, Node ESM, solo builtins `node:` +
   `pg` lazy). Frontend: ES modules servidos desde `public/js/` — imports relativos CON `.js`.
 - **Estado = un solo blob JSON.** Local: `data/state.json` (escritura atómica tmp+rename).
   Nube: fila `kv` en Postgres/Neon cuando hay `DATABASE_URL`. Deploy web en Render
@@ -29,7 +29,24 @@ pesajes con OCR de Zepp, pomodoro, agenda, cuentas, notas del vault de Obsidian)
   `rev = (rev|0)+1` / `UPDATE` / `COMMIT` en UN client de `pool.connect()`.
   Se pueden correr con la web abierta.
 
+## Obsidian
+
+- **Lectura:** `lib/vault.mjs` (server y script). En la Mac, vault en vivo; con `DATABASE_URL` el server
+  NUNCA lee disco: muestra la fila `vault` de `kv` (adjuntos en `vault-asset:<id>`).
+- **Subida:** `obsidian-nube.mjs` (LaunchAgent `com.dario.tempo-obsidian`, cada 15 min, log
+  `~/Library/Logs/tempo-obsidian.log`). No toca el blob `state` ni su `rev`. `--prueba` muestra qué subiría.
+- **Privacidad:** lista permitida en `data/obsidian-nube.json` (gitignoreado: nombra clientes). Lo que no
+  está en `include` no sube; una nota con pinta de clave no sube nunca; una que nombra a un cliente, solo
+  si está en `trusted`. Al cambiar el filtro, correr `node --test test/*.mjs`.
+- **Vista:** `views/obsidian.js` + `js/obsidian/{markdown,graph}.js`. Está en `STATELESS` (app.js): no se
+  redibuja con cada `mutate`. El HTML crudo de las notas se escapa; no usar `window.marked.parse` directo.
+- **Guardar:** solo en la Mac, con `baseMtime` (409 si Obsidian tocó la nota después).
+- **Proyectos:** la sección se sacó en dic-2026. `state.projects` y los `projectId` viejos se conservan.
+
 ## Secretos y entorno
+
+- **El repo es PÚBLICO.** Nada de contraseñas, nombres de clientes ni contenido del vault en código, docs,
+  commits o PRs.
 
 - Secretos en `.env` (gitignoreado; plantilla en `.env.example`): SMTP_* y TEMPO_PASSWORD.
   `server.js` lo carga al inicio; el entorno real siempre gana.
@@ -54,8 +71,8 @@ pesajes con OCR de Zepp, pomodoro, agenda, cuentas, notas del vault de Obsidian)
 
 ## Git / deploy
 
-- Remoto: `github.com/dariovillalon/tempo` (cuenta `dariovillalon`; si el push da
-  "Repository not found", correr `gh auth switch -u dariovillalon`).
+- Remoto: `github.com/dariovillalon/tempo` (cuenta `dariovillalon`; usar el token por
+  comando, `GH_TOKEN=$(gh auth token -u dariovillalon)`, nunca `gh auth switch`).
 - Pushear a `main` = deploy a Render. `data/`, `.env` y `start.command` están gitignoreados.
 
 ## Historia

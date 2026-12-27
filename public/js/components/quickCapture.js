@@ -1,20 +1,17 @@
 // quickCapture.js — Cmd+K command palette + search
 
-import { state, addTask, findProject, isVaultAvailable } from '../state.js';
+import { state, addTask } from '../state.js';
 import { api } from '../api.js';
 import { toast } from './toast.js';
 import { router } from '../router.js';
 import { escapeHtml, debounce, todayKey, addDays } from '../utils.js';
 import { openTaskModal } from './taskModal.js';
-import { queueVaultFile } from '../views/notes.js';
 
-// Parse "tarea texto @viernes #high 🍅3 +Snowflake" into structured fields.
+// Parse "tarea texto @viernes #high 🍅3" into structured fields.
 // Recognised tokens (any order, anywhere):
 //   @YYYY-MM-DD | @hoy | @manana | @ayer | @lunes..@domingo | @+N
 //   #high | #med | #low | #alta | #media | #baja | #urgente
 //   🍅N or 🍅(N) or pomo:N
-//   +ProjectName  (case-insensitive prefix match against root projects;
-//                  "+Project/Sub" also matches a subproject of that root)
 const PRIORITY_MAP = { alta: 'high', media: 'med', baja: 'low', urgente: 'high' };
 const DAY_NAMES = {
   lun: 1, mar: 2, mie: 3, mié: 3, jue: 4, vie: 5, sab: 6, sáb: 6, dom: 0,
@@ -40,7 +37,7 @@ const parseDateExpr = (raw) => {
   return null;
 };
 const parseQuickCapture = (q) => {
-  const parsed = { text: q, priority: 'med', due: null, pomodoros: 0, projectId: null, projectName: null, recognized: [] };
+  const parsed = { text: q, priority: 'med', due: null, pomodoros: 0, recognized: [] };
   let s = q;
   // priority
   const pri = s.match(/(?:^|\s)#(high|med|low|alta|media|baja|urgente)\b/i);
@@ -54,24 +51,6 @@ const parseQuickCapture = (q) => {
     const d = parseDateExpr(due[1]);
     if (d) { s = s.replace(due[0], ' '); parsed.due = d; parsed.recognized.push(`vence:${d}`); }
   }
-  // project — supports "+Project" or "+Project/Sub"
-  const proj = s.match(/(?:^|\s)\+([\w\-áéíóúñ./]+)/i);
-  if (proj) {
-    const [rootName, subName] = proj[1].split('/').map(x => x.trim());
-    const lower = (x) => (x || '').toLowerCase();
-    const root = state.projects.find(p => !p.parentId && lower(p.name).startsWith(lower(rootName)));
-    if (root) {
-      let target = root;
-      if (subName) {
-        const sub = state.projects.find(p => p.parentId === root.id && lower(p.name).startsWith(lower(subName)));
-        if (sub) target = sub;
-      }
-      s = s.replace(proj[0], ' ');
-      parsed.projectId = target.id;
-      parsed.projectName = target.name;
-      parsed.recognized.push(`📁 ${target.name}`);
-    }
-  }
   parsed.text = s.trim().replace(/\s+/g, ' ');
   return parsed;
 };
@@ -83,16 +62,12 @@ const COMMANDS = [
   { cmd: '/board',     label: 'Ir a Board',       route: 'board' },
   { cmd: '/pizarra',   label: 'Ir a Pizarra',     route: 'whiteboard' },
   { cmd: '/pomodoro',  label: 'Ir a Pomodoro',    route: 'pomodoro' },
-  { cmd: '/notas',     label: 'Ir a Notas',       route: 'notes' },
+  { cmd: '/obsidian',  label: 'Ir a Obsidian',    route: 'obsidian' },
   { cmd: '/ajustes',   label: 'Ir a Ajustes',     route: 'settings' },
   { cmd: '/nueva',     label: 'Nueva tarea (modal)', action: 'new-task' },
-  { cmd: '/proyecto',  label: 'Nuevo proyecto', action: 'new-project' },
 ];
 
 let backdrop, input, hints, activeIdx = 0, currentList = [];
-let notesCache = null;
-let notesCacheAt = 0;
-let searchAbort = null;
 let searchHits = [];
 let searchQuery = '';
 let lastSearchErrToast = 0;
@@ -105,22 +80,11 @@ const close = () => {
 export const isQuickCaptureOpen = () => !!backdrop?.classList.contains('open');
 export const closeQuickCapture = () => { if (backdrop) close(); };
 
-const ensureNotes = async () => {
-  // refetch every 60s while open
-  if (notesCache && Date.now() - notesCacheAt < 60_000) return notesCache;
-  try {
-    const res = await api.listNotes();
-    notesCache = res.notes || [];
-    notesCacheAt = Date.now();
-  } catch { notesCache = notesCache || []; }
-  return notesCache;
-};
-
 const buildList = (q) => {
   const ql = q.toLowerCase();
   if (!q) {
     return [
-      { kind: 'hint', label: 'Escribí para buscar tareas, notas, proyectos. O usa /comando.', cmd: '?', dim: true },
+      { kind: 'hint', label: 'Escribí para buscar tareas y notas, o usá /comando.', cmd: '?', dim: true },
       ...COMMANDS.slice(0, 6),
     ];
   }
@@ -143,38 +107,13 @@ const buildList = (q) => {
   const tasks = state.tasks
     .filter(t => (t.text || '').toLowerCase().includes(ql))
     .slice(0, 5)
-    .map(t => {
-      const p = findProject(t.projectId);
-      return {
-        kind: 'open-task', label: t.text, cmd: t.state,
-        taskId: t.id, color: p?.color || null,
-      };
-    });
+    .map(t => ({ kind: 'open-task', label: t.text, cmd: t.state, taskId: t.id }));
   list.push(...tasks);
 
-  // Projects
-  const ps = state.projects
-    .filter(p => (p.name || '').toLowerCase().includes(ql))
-    .slice(0, 4)
-    .map(p => ({ kind: 'open-project', label: `Proyecto: ${p.name}`, cmd: '→', projectId: p.id, color: p.color }));
-  list.push(...ps);
-
-  // Notes (cached) — local title/snippet match
-  const notes = (notesCache || [])
-    .filter(n => (n.title + ' ' + (n.snippet || '')).toLowerCase().includes(ql))
-    .slice(0, 5)
-    .map(n => ({ kind: 'open-note', label: `Nota: ${n.title || 'Sin título'}`, cmd: '📝', noteId: n.id }));
-  list.push(...notes);
-
-  // Full-text vault hits (notes + task files)
+  // Notas de Obsidian (vault en vivo o copia de la nube)
   if (searchQuery === ql) {
     for (const h of searchHits.slice(0, 8)) {
-      list.push({
-        kind: h.kind === 'task-file' ? 'open-vault-file' : 'open-vault-file',
-        label: `${h.kind === 'task-file' ? '☑' : '📄'} ${h.name} — ${h.snippet}`,
-        cmd: h.kind === 'task-file' ? 'task' : 'note',
-        vaultPath: h.path,
-      });
+      list.push({ kind: 'open-note', label: `${h.name} — ${h.snippet}`, cmd: 'nota', path: h.path });
     }
   }
 
@@ -191,12 +130,9 @@ const render = () => {
   if (activeIdx >= list.length) activeIdx = Math.max(0, list.length - 1);
 
   hints.innerHTML = list.map((item, i) => {
-    const dot = item.color
-      ? `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color}"></span>`
-      : `<span class="cmd">${escapeHtml(item.cmd || '')}</span>`;
     return `
       <div class="qc-hint ${i === activeIdx ? 'active' : ''} ${item.dim ? 'muted' : ''}" data-i="${i}">
-        ${dot}
+        <span class="cmd">${escapeHtml(item.cmd || '')}</span>
         <span class="label">${escapeHtml(item.label)}</span>
       </div>
     `;
@@ -207,31 +143,22 @@ const render = () => {
   });
 };
 
-// Run a vault full-text search ~400ms after the user stops typing.
+// Busca en las notas cuando se deja de tipear.
 const runVaultSearch = debounce(async () => {
   const q = (input?.value || '').trim().toLowerCase();
-  if (!q || q.startsWith('/') || q.length < 2) { searchHits = []; searchQuery = ''; render(); return; }
-  // Vault en el Mac y estamos en la nube: skip silencioso — sin esto, cada
-  // tecleo disparaba una búsqueda que fallaba y llovían toasts de error.
-  if (!state.vault?.path || !isVaultAvailable()) return;
-  if (searchAbort) { try { searchAbort.abort(); } catch {} }
-  searchAbort = new AbortController();
-  try {
-    const res = await api.searchVault(q);
-    searchHits = res.hits || [];
-    searchQuery = q;
-    render();
-  } catch (e) {
-    // Marcar la query como resuelta (sin hits) para no mostrar resultados viejos
-    searchHits = [];
-    searchQuery = q;
-    render();
-    // Throttle: corre por tecleo (debounced), un toast por error cada 10s alcanza
+  if (q.startsWith('/') || q.length < 2) { searchHits = []; searchQuery = ''; return; }
+  let hits = [];
+  try { hits = (await api.searchObsidian(q)).hits || []; }
+  catch (e) {
+    // Corre por tecleo: un toast por error cada 10s alcanza
     if (Date.now() - lastSearchErrToast > 10_000) {
       lastSearchErrToast = Date.now();
-      toast('Búsqueda en el vault falló: ' + e.message, 'error');
+      toast('La búsqueda en las notas falló: ' + e.message, 'error');
     }
   }
+  if ((input?.value || '').trim().toLowerCase() !== q) return; // llegó tarde: ya se escribió otra cosa
+  searchHits = hits; searchQuery = q;
+  render();
 }, 350);
 
 const debouncedRender = debounce(() => { render(); runVaultSearch(); }, 80);
@@ -243,25 +170,13 @@ const execute = () => {
 
   if (item?.route) { router.go(item.route); return close(); }
   if (item?.action === 'new-task') { close(); openTaskModal({ state: 'inbox' }); return; }
-  if (item?.action === 'new-project') { close(); document.getElementById('add-project-btn').click(); return; }
-  if (item?.kind === 'open-project') { router.go(`project/${item.projectId}`); return close(); }
   if (item?.kind === 'open-task') { close(); openTaskModal({ id: item.taskId }); return; }
-  if (item?.kind === 'open-note') { router.go('notes'); close(); return; }
-  if (item?.kind === 'open-vault-file') {
-    // Deep-link one-shot: se encola en notes.js y se navega a 'notes' pelado
-    // (una ruta 'notes/<path>' persistente re-abriría el archivo en cada refresh)
-    queueVaultFile(item.vaultPath);
-    if (router.current().split('/')[0] === 'notes') router.refresh();
-    else router.go('notes');
-    close();
-    return;
-  }
+  if (item?.kind === 'open-note') { router.go(`obsidian/nota/${item.path}`); return close(); }
   if (q && (item?.kind === 'create-task' || !item)) {
     const p = item?._parsed || parseQuickCapture(q);
     addTask({
       text: p.text || q,
       state: p.due === todayKey() ? 'doing' : 'inbox',
-      projectId: p.projectId || null,
       priority: p.priority || 'med',
       due: p.due || null,
       pomodoros: p.pomodoros || 0,
@@ -299,10 +214,8 @@ export const initQuickCapture = () => {
   });
 };
 
-export const openQuickCapture = async () => {
+export const openQuickCapture = () => {
   backdrop.classList.add('open');
   setTimeout(() => input.focus(), 50);
-  render();
-  await ensureNotes();
   render();
 };

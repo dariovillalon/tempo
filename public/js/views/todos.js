@@ -17,7 +17,7 @@ const FOCUS_ATTRS = ['data-tadd', 'data-ttext', 'data-tcatname'];
 const snapshotFocus = (root) => {
   const a = document.activeElement;
   keepFocus = null;
-  if (!a || !root.contains(a) || a.tagName !== 'INPUT') return;
+  if (!a || !root.contains(a) || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
   const attr = FOCUS_ATTRS.find(n => a.hasAttribute(n));
   const sel = attr ? `[${attr}="${a.getAttribute(attr)}"]` : (a.id ? `#${a.id}` : null);
   if (sel) keepFocus = { sel, value: a.value, start: a.selectionStart, end: a.selectionEnd, at: Date.now() };
@@ -196,7 +196,7 @@ const startDrag = (e, handle, root) => {
 const itemRow = (it) => `<div class="todo-item" data-tid="${it.id}">
     <span class="todo-handle" title="Arrastrá para cambiar el orden o la categoría" aria-label="Mover">⋮⋮</span>
     <input type="checkbox" data-tdone="${it.id}" title="Hecho">
-    <input type="text" class="input todo-text" data-ttext="${it.id}" value="${escapeHtml(it.text)}" aria-label="Pendiente">
+    <textarea rows="1" class="input todo-text" data-ttext="${it.id}" aria-label="Pendiente" enterkeyhint="done">${escapeHtml(it.text)}</textarea>
     <button class="btn btn-ghost btn-sm todo-del" data-tdel="${it.id}" title="Borrar">✕</button>
   </div>`;
 
@@ -270,9 +270,13 @@ export const renderTodos = (root) => {
   all('[data-tdone]').forEach(c => c.addEventListener('change', () => toggleDone(c.dataset.tdone)));
   all('[data-tdel]').forEach(b => b.addEventListener('click', () => delItem(b.dataset.tdel)));
   all('[data-ttext]').forEach(el => {
+    // Textarea y no input: un pendiente largo se lee entero en vez de cortarse
+    const fit = () => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 2 + 'px'; };
+    fit();
+    el.addEventListener('input', fit);
     onEnter(el, () => el.blur());
     el.addEventListener('change', () => {
-      const text = el.value.trim();
+      const text = el.value.replace(/\s+/g, ' ').trim(); // pegar varias líneas = un solo pendiente
       if (!text) delItem(el.dataset.ttext); // vaciar el texto = borrar (con Deshacer)
       else patchText(el.dataset.ttext, text);
     });

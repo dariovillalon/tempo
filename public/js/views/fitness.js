@@ -1212,7 +1212,7 @@ function bodyEjercicios() {
     const recent = o.sessions.slice(0, 4);
     const rows = recent.map((s, i) => `<div class="fit-log-ex"><span class="fit-log-exn" style="min-width:54px">${fmtDay(s.date)}</span> <strong>${s.nsets} ser</strong> <span class="muted">${escapeHtml(s.txt)}</span>${i === 0 ? ' <span class="muted text-xs">· última</span>' : ''}</div>`).join('');
     const more = o.count > recent.length ? `<div class="muted text-xs" style="margin-top:4px">…y ${o.count - recent.length} sesión(es) más</div>` : '';
-    const pr = o.best > 0 ? `<span class="fit-ex-pr" style="float:right;color:var(--accent);font-weight:800;font-size:1.05em">🏆 ${o.best} kg</span>` : '';
+    const pr = o.best > 0 ? `<span class="fit-ex-pr" style="float:right;color:var(--accent-text);font-weight:800;font-size:1.05em">🏆 ${o.best} kg</span>` : '';
     // Progresión: peso máximo (top set) por sesión, en orden cronológico (últimas 10 con peso).
     let prog = '';
     const chron = o.sessions.filter(s => s.top > 0).slice(0, 10).reverse();

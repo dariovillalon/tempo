@@ -2,7 +2,7 @@
 
 import {
   state, logPomodoro, updatePomodoroSettings,
-  findProject, addTaskComment, deleteTaskComment,
+  addTaskComment, deleteTaskComment,
 } from '../state.js';
 import { todayKey, addDays, dayName } from '../utils.js';
 import { escapeHtml } from '../utils.js';
@@ -36,7 +36,7 @@ const updateMiniDisplay = () => {
   const wrap = document.getElementById('pom-mini');
   if (!time) return;
   time.textContent = formatTime(timer.remainingMs);
-  label.textContent = timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Largo' : 'Break');
+  label.textContent = timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Pausa larga' : 'Pausa');
   const C = 2 * Math.PI * 10; // circumference for r=10
   const ratio = timer.totalMs ? (1 - timer.remainingMs / timer.totalMs) : 0;
   if (prog) {
@@ -89,7 +89,7 @@ const updateFloatingMini = () => {
   const prog = el.querySelector('#pom-float-progress');
   const toggle = el.querySelector('#pom-float-toggle');
   if (time) time.textContent = formatTime(timer.remainingMs);
-  if (label) label.textContent = (timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Break largo' : 'Break corto')) + (timer.label ? ' · ' + timer.label : '');
+  if (label) label.textContent = (timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Pausa larga' : 'Pausa corta')) + (timer.label ? ' · ' + timer.label : '');
   if (toggle) toggle.textContent = timer.running ? '⏸' : '▶';
   const C = 2 * Math.PI * 10;
   const ratio = timer.totalMs ? (1 - timer.remainingMs / timer.totalMs) : 0;
@@ -163,7 +163,7 @@ const notify = () => {
   try {
     if ('Notification' in window) {
       if (Notification.permission === 'granted') {
-        new Notification('Tempo', { body: timer.mode === 'focus' ? '¡Foco completado! Tomá un break.' : 'Break terminado, volvé al foco.' });
+        new Notification('Tempo', { body: timer.mode === 'focus' ? '¡Foco completado! Tomate una pausa.' : 'Pausa terminada, volvé al foco.' });
       } else if (Notification.permission !== 'denied') {
         Notification.requestPermission();
       }
@@ -263,7 +263,7 @@ const paint = (root, partial) => {
     const prog = root.querySelector('.pom-circle .progress');
     const startBtn = root.querySelector('#pom-start');
     if (time) time.textContent = formatTime(timer.remainingMs);
-    if (mode) mode.textContent = timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Break largo' : 'Break corto');
+    if (mode) mode.textContent = timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Pausa larga' : 'Pausa corta');
     if (prog) {
       const r = 130;
       const C = 2 * Math.PI * r;
@@ -297,8 +297,8 @@ const paint = (root, partial) => {
     <div class="pom-wrap">
       <div class="pom-presets">
         <button class="pom-preset ${timer.mode === 'focus' ? 'active' : ''}" data-mode="focus">Foco · ${state.pomodoroSettings?.focus || 25}m</button>
-        <button class="pom-preset ${timer.mode === 'short' ? 'active' : ''}" data-mode="short">Break · ${state.pomodoroSettings?.shortBreak || 5}m</button>
-        <button class="pom-preset ${timer.mode === 'long' ? 'active' : ''}" data-mode="long">Largo · ${state.pomodoroSettings?.longBreak || 15}m</button>
+        <button class="pom-preset ${timer.mode === 'short' ? 'active' : ''}" data-mode="short">Pausa · ${state.pomodoroSettings?.shortBreak || 5}m</button>
+        <button class="pom-preset ${timer.mode === 'long' ? 'active' : ''}" data-mode="long">Larga · ${state.pomodoroSettings?.longBreak || 15}m</button>
       </div>
 
       <div style="margin-top:30px"></div>
@@ -310,7 +310,7 @@ const paint = (root, partial) => {
         </svg>
         <div class="pom-time-display">
           <div class="pom-time">${formatTime(timer.remainingMs)}</div>
-          <div class="pom-mode">${timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Break largo' : 'Break corto')}</div>
+          <div class="pom-mode">${timer.mode === 'focus' ? 'Foco' : (timer.mode === 'long' ? 'Pausa larga' : 'Pausa corta')}</div>
         </div>
       </div>
 
@@ -327,12 +327,11 @@ const paint = (root, partial) => {
         <select class="select" id="pom-task" style="min-width:280px">
           <option value="">— ninguna —</option>
           ${tasks.map(t => {
-            const p = findProject(t.projectId);
-            const lab = (p ? `[${p.name}] ` : '') + (t.text || '').slice(0, 60);
+            const lab = (t.text || '').slice(0, 60);
             return `<option value="${t.id}" ${timer.taskId === t.id ? 'selected' : ''}>${escapeHtml(lab)}</option>`;
           }).join('')}
         </select>
-        <button class="btn btn-secondary btn-sm" id="pom-focus-mode" title="Pantalla completa con timer, oculta todo lo demás" ${timer.taskId ? '' : 'disabled style="opacity:.5"'}>🎯 Focus mode</button>
+        <button class="btn btn-secondary btn-sm" id="pom-focus-mode" title="Pantalla completa con timer, oculta todo lo demás" ${timer.taskId ? '' : 'disabled style="opacity:.5"'}>🎯 Modo foco</button>
       </div>
 
       <div class="pom-comments-block" id="pom-comments-block" style="${timer.taskId ? '' : 'display:none'}">
@@ -426,7 +425,7 @@ export const startGlobalTicker = () => {
 };
 
 // Public helper: kick off a focus pomodoro tied to a specific task. Switches the
-// timer to focus mode, attributes time to the task + its project, and starts it.
+// timer to focus mode, attributes time to the task, and starts it.
 // If a session is already running, it just re-targets to this task without
 // resetting the time, so you don't lose progress.
 export const startPomodoroForTask = (taskId) => {
