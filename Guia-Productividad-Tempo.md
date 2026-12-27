@@ -86,12 +86,10 @@ Lo que **no** combines nunca: dos tareas de foco profundo de **dos empresas dist
 
 Tempo ya tiene casi todo lo necesario; el truco es mapear cada pieza:
 
-- **Calendario:** creás los bloques del día arrastrando sobre la grilla, con color por empresa. Tus 4 calendarios de Google ya están conectados, así que ves reuniones reales y bloques en una sola vista.
-- **Hoy:** tu pantalla de planificación de la mañana (los 5–10 min de plan).
-- **Pomodoro tageado a la tarea:** tu cronómetro de los bloques de 90 min (3–4 pomodoros por bloque). Te fuerza a single-tasking.
-- **Board (kanban):** aplicá el límite de **3 tareas en "En curso"** como regla. Si querés meter una cuarta, primero cerrás una.
-- **Comentarios de tarea:** donde pegás el micro-resumen que te genera la IA de cada empresa al cerrar su franja.
-- **Status report (viernes):** generás el reporte por proyecto de la semana y lo pegás en el Slack/standup de cada cliente. Documentás una vez, reportás a todos.
+- **Hoy:** tu pantalla de planificación de la mañana (los 5–10 min de plan). Trae las reuniones de Google Calendar y tus pendientes.
+- **Pendientes:** una categoría por empresa. Regla: no más de **3 cosas empezadas** a la vez; si querés meter una cuarta, primero cerrás una.
+- **Pomodoro con un pendiente elegido:** tu cronómetro de los bloques de 90 min (3–4 pomodoros por bloque). Te fuerza a single-tasking.
+- **Cerrar semana (viernes, desde Hoy):** junta los pendientes hechos y los pomodoros de la semana con tres preguntas.
 - **Notas / vault:** esta misma guía vive ahí como referencia.
 
 ---

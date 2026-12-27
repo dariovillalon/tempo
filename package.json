@@ -1,7 +1,7 @@
 {
   "name": "tempo",
   "version": "2.0.0",
-  "description": "A local-first productivity dashboard combining time tracking, kanban, pomodoro, whiteboards, and Obsidian integration.",
+  "description": "A local-first productivity dashboard combining to-dos, pomodoro, fitness, bills, and Obsidian integration.",
   "type": "module",
   "private": true,
   "scripts": {

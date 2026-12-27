@@ -1,49 +1,23 @@
-// reviewModal.js — cierre semanal. openReviewModal('week') es EL review de
-// Tempo: junta métricas de la semana y preguntas de reflexión, y lo guarda en
-// state.reviews — la fuente de verdad. El vault es best-effort DESPUÉS del save: si no está
-// disponible (deploy en la nube) o falla, el cierre igual queda guardado.
-// Un argumento 'day' cae a 'week' (el cierre diario se unificó en el semanal);
-// la firma openReviewModal(mode) no cambia.
+// reviewModal.js — cierre semanal: junta los pendientes hechos y los pomodoros de la
+// semana con tres preguntas, y lo guarda en state.reviews (la fuente de verdad). El vault
+// es best-effort DESPUÉS del save: si no está disponible (deploy en la nube) o falla, el
+// cierre igual queda guardado.
 
-import { state, mutate, addActivity, isVaultAvailable } from '../state.js';
+import { state, mutate, isVaultAvailable } from '../state.js';
 import { api } from '../api.js';
 import { openModal, closeModal } from './modal.js';
 import { toast } from './toast.js';
-import { uid, todayKey, startOfWeek, addDays, minsBetween, minsToHrs, escapeHtml } from '../utils.js';
+import { uid, todayKey, startOfWeek, addDays, minsToHrs, escapeHtml } from '../utils.js';
 
 let prefill = null;
 
-// Tasks transitioned to "done" within [from, to] (uses activity log "task.state ... Hecho").
-const tasksDoneInRange = (from, to) => {
-  const acts = (state.activity || []).filter(a =>
-    a.type === 'task.state' && /Hecho/.test(a.text || '') &&
-    a.ts >= from.getTime() && a.ts <= to.getTime());
-  // collapse to unique taskIds (latest wins)
-  const seen = new Set();
-  const out = [];
-  for (const a of acts) {
-    if (a.taskId && !seen.has(a.taskId)) {
-      seen.add(a.taskId);
-      const t = state.tasks.find(x => x.id === a.taskId);
-      out.push({ activity: a, task: t });
-    }
-  }
-  return out;
-};
-
-const blocksInRange = (from, to) => {
-  const fromKey = todayKey(from);
-  const toKey = todayKey(to);
-  return state.blocks.filter(b => b.date >= fromKey && b.date <= toKey);
-};
+const doneInRange = (from, to) =>
+  state.todos.items.filter(i => i.done && i.doneAt >= from.getTime() && i.doneAt <= to.getTime());
 
 const pomosInRange = (from, to) => {
   return (state.pomodoroLog || []).filter(p =>
     p.completedAt >= from.getTime() && p.completedAt <= to.getTime() && p.type !== 'break');
 };
-
-const doneText = (d) =>
-  d.task?.text || (d.activity.text || '').replace(/\*\*([^*]+)\*\*.*/, '$1');
 
 const computeContext = () => {
   const now = new Date();
@@ -61,12 +35,11 @@ const computeContext = () => {
   const fileName = `DailyNotes/Week-${weekOf}.md`;
   const headerTitle = `Cierre de semana · ${label}`;
 
-  const done = tasksDoneInRange(from, to);
-  const blocks = blocksInRange(from, to);
+  const done = doneInRange(from, to);
   const pomos = pomosInRange(from, to);
-  const totalMins = blocks.reduce((s, b) => s + minsBetween(b.start, b.end), 0);
+  const focusMins = pomos.reduce((s, p) => s + (p.duration || 0), 0);
 
-  return { from, to, weekOf, label, fileName, headerTitle, done, blocks, pomos, totalMins };
+  return { weekOf, fileName, headerTitle, done, pomos, focusMins };
 };
 
 const renderBody = () => {
@@ -78,9 +51,8 @@ const renderBody = () => {
   const existing = (state.reviews || []).find(r => r.weekOf === ctx.weekOf);
 
   const doneList = ctx.done.length
-    ? ctx.done.map(d => `
-        <li>${escapeHtml(doneText(d))}</li>`).join('')
-    : '<li class="muted">Nada terminado en este período.</li>';
+    ? ctx.done.map(d => `<li>${escapeHtml(d.text || '(sin texto)')}</li>`).join('')
+    : '<li class="muted">Ningún pendiente hecho en este período.</li>';
 
   body.innerHTML = `
     ${existing ? `<div class="muted text-xs" style="margin-bottom:8px">✓ Esta semana ya tiene un cierre — guardar lo actualiza.</div>` : ''}
@@ -90,10 +62,9 @@ const renderBody = () => {
         <ul class="review-list">${doneList}</ul>
       </div>
       <div class="review-section">
-        <div class="review-label">Tiempo</div>
+        <div class="review-label">Foco</div>
         <ul class="review-list">
-          <li><strong>${minsToHrs(ctx.totalMins) || '0'}</strong> en ${ctx.blocks.length} bloque${ctx.blocks.length === 1 ? '' : 's'}</li>
-          <li><strong>${ctx.pomos.length}</strong> pomodoro${ctx.pomos.length === 1 ? '' : 's'}</li>
+          <li><strong>${ctx.pomos.length}</strong> pomodoro${ctx.pomos.length === 1 ? '' : 's'} · ${minsToHrs(ctx.focusMins) || '0m'}</li>
         </ul>
       </div>
     </div>
@@ -125,15 +96,14 @@ const composeMarkdown = (ctx, answers) => {
   lines.push('## Hecho\n');
   if (ctx.done.length) {
     for (const d of ctx.done) {
-      lines.push(`- ${doneText(d)}`);
+      lines.push(`- ${d.text}`);
     }
   } else {
     lines.push('_(nada terminado)_');
   }
   lines.push('');
 
-  const totalH = minsToHrs(ctx.totalMins) || '0';
-  lines.push(`## Tiempo · ${totalH}${ctx.pomos.length ? ' · ' + ctx.pomos.length + ' 🍅' : ''}\n`);
+  lines.push(`## Foco · ${ctx.pomos.length} 🍅 · ${minsToHrs(ctx.focusMins) || '0m'}\n`);
   if (answers.good) { lines.push('## Lo que funcionó\n'); lines.push(answers.good, ''); }
   if (answers.bad) { lines.push('## Lo que no funcionó\n'); lines.push(answers.bad, ''); }
   if (answers.plan) { lines.push('## Plan próxima semana\n'); lines.push(answers.plan, ''); }
@@ -141,9 +111,7 @@ const composeMarkdown = (ctx, answers) => {
   return lines.join('\n');
 };
 
-// Contrato compartido: la firma openReviewModal(mode) NO cambia. 'day' cae a
-// 'week' — los botones de Hoy y Dashboard apuntan los dos al cierre semanal.
-export const openReviewModal = (m = 'week') => {
+export const openReviewModal = () => {
   renderBody();
   openModal('modal-review');
 };
@@ -161,11 +129,9 @@ export const initReviewModal = () => {
     const review = {
       id: uid(),
       weekOf: ctx.weekOf,
-      done: ctx.done.map(d => ({
-        taskId: d.task?.id || d.activity.taskId || null,
-        text: doneText(d),
-      })),
-      totalMins: ctx.totalMins,
+      done: ctx.done.map(d => ({ todoId: d.id, text: d.text })),
+      pomos: ctx.pomos.length,
+      focusMins: ctx.focusMins,
       answers,
       createdAt: Date.now(),
     };
@@ -178,7 +144,6 @@ export const initReviewModal = () => {
       if (i >= 0) review.id = s.reviews[i].id || review.id;
       if (i >= 0) s.reviews[i] = review;
       else s.reviews.push(review);
-      addActivity({ type: 'review.week', text: `📝 ${ctx.headerTitle}` });
     });
 
     toast('Semana cerrada', 'success');

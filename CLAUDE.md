@@ -1,7 +1,7 @@
 # Tempo — contexto para Claude Code
 
 App personal de Dario: dashboard local-first de productividad + fitness (comidas, entrenos,
-pesajes con OCR de Zepp, pomodoro, agenda, cuentas, notas del vault de Obsidian).
+pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault de Obsidian).
 **Un solo usuario.** UI en español rioplatense (voseo: "Probá", "Cargá").
 
 ## Arquitectura (no cambiar sin razón fuerte)
@@ -41,7 +41,14 @@ pesajes con OCR de Zepp, pomodoro, agenda, cuentas, notas del vault de Obsidian)
 - **Vista:** `views/obsidian.js` + `js/obsidian/{markdown,graph}.js`. Está en `STATELESS` (app.js): no se
   redibuja con cada `mutate`. El HTML crudo de las notas se escapa; no usar `window.marked.parse` directo.
 - **Guardar:** solo en la Mac, con `baseMtime` (409 si Obsidian tocó la nota después).
-- **Proyectos:** la sección se sacó en dic-2026. `state.projects` y los `projectId` viejos se conservan.
+
+## Secciones que se sacaron (dic-2026)
+
+- Proyectos, Board, Agenda, Dashboard, Pizarra y Mi tiempo. Sus datos (`projects`, `tasks`, `blocks`,
+  `whiteboards`, `mytime`, `activity`) siguen en el blob y en `buildPayload()`: no borrarlos.
+- Lo que hay para hacer vive en `state.todos`: Hoy, la captura rápida, Pomodoro y el cierre semanal usan
+  `openTodos()`, `addTodo()` y `setTodoDone()` de `state.js`.
+- Google Calendar se lee solo en Hoy (`/api/calendar/*`).
 
 ## Secretos y entorno
 

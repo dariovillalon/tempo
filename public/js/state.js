@@ -1,105 +1,12 @@
 // state.js — single source of truth, persisted to the server
 
 import { api } from './api.js';
-import { uid, todayKey, debounce, addDays, fromKey } from './utils.js';
+import { uid, debounce } from './utils.js';
 // Primer import de UI en state.js — toast.js no importa nada, así que no hay ciclo.
 import { toast } from './components/toast.js';
 
-// Compute the next due date for a recurring task once it's marked done.
-// Recurrence is stored as a compact string for round-tripping in markdown:
-//   'daily'             → every day
-//   'weekdays'          → Mon-Fri only
-//   'weekly:MO,WE,FR'   → specific weekdays
-//   'monthly:15'        → day 15 of the month
-const DAY_CODES = { 0: 'SU', 1: 'MO', 2: 'TU', 3: 'WE', 4: 'TH', 5: 'FR', 6: 'SA' };
-const CODE_DAYS = Object.fromEntries(Object.entries(DAY_CODES).map(([n, c]) => [c, +n]));
-const computeNextDue = (task) => {
-  const r = task.recurrence;
-  if (!r) return null;
-  const base = task.due ? fromKey(task.due) : new Date();
-  base.setHours(0, 0, 0, 0);
-  if (r === 'daily') return todayKey(addDays(base, 1));
-  if (r === 'weekdays') {
-    let d = addDays(base, 1);
-    while (d.getDay() === 0 || d.getDay() === 6) d = addDays(d, 1);
-    return todayKey(d);
-  }
-  if (r.startsWith('weekly:')) {
-    const days = r.slice(7).split(',').map(c => CODE_DAYS[c]).filter(n => n != null);
-    if (!days.length) return null;
-    let d = addDays(base, 1);
-    let safety = 0;
-    while (!days.includes(d.getDay()) && safety++ < 14) d = addDays(d, 1);
-    return todayKey(d);
-  }
-  if (r.startsWith('monthly:')) {
-    const dom = parseInt(r.slice(8), 10);
-    const next = new Date(base.getFullYear(), base.getMonth() + 1, Math.min(28, dom));
-    return todayKey(next);
-  }
-  return null;
-};
-
 const subs = new Set();
 let saveStatus = 'idle'; // idle | saving | saved | error
-
-export const TASK_STATES = [
-  { id: 'inbox',    label: 'Inbox' },
-  { id: 'todo',     label: 'Por hacer' },
-  { id: 'doing',    label: 'En curso' },
-  { id: 'waiting',  label: 'Esperando' },
-  { id: 'done',     label: 'Hecho' },
-];
-
-// Personas asignables a tareas. Defaults seedeados; el usuario los edita en Ajustes.
-const DEFAULT_ASSIGNEES = [
-  { id: 'Dario',  label: 'Dario',  initials: 'D', color: '#6aa9ed' },
-  { id: 'Mariel', label: 'Mariel', initials: 'M', color: '#e285b5' },
-  { id: 'Nico',   label: 'Nico',   initials: 'N', color: '#6ec18a' },
-  { id: 'Kevin',  label: 'Kevin',  initials: 'K', color: '#e09454' },
-];
-
-export const getAssignees = () =>
-  Array.isArray(state.settings?.assignees) && state.settings.assignees.length
-    ? state.settings.assignees
-    : DEFAULT_ASSIGNEES;
-
-const initialsFor = (name) => (name || '?').trim().slice(0, 1).toUpperCase();
-
-export const addAssignee = ({ label, color }) => {
-  const name = (label || '').trim();
-  if (!name) return null;
-  let added = null;
-  mutate(s => {
-    s.settings.assignees ||= DEFAULT_ASSIGNEES.slice();
-    if (s.settings.assignees.find(a => a.id.toLowerCase() === name.toLowerCase())) return;
-    added = { id: name, label: name, initials: initialsFor(name), color: color || '#8a8a8a' };
-    s.settings.assignees.push(added);
-  });
-  return added;
-};
-
-export const updateAssignee = (id, patch) => {
-  mutate(s => {
-    s.settings.assignees ||= DEFAULT_ASSIGNEES.slice();
-    const a = s.settings.assignees.find(x => x.id === id);
-    if (!a) return;
-    if (patch.label) {
-      a.label = patch.label.trim();
-      a.initials = initialsFor(a.label);
-    }
-    if (patch.color) a.color = patch.color;
-  });
-};
-
-export const removeAssignee = (id) => {
-  mutate(s => {
-    s.settings.assignees ||= DEFAULT_ASSIGNEES.slice();
-    s.settings.assignees = s.settings.assignees.filter(a => a.id !== id);
-    // Limpiar tareas que tenían este asignado
-    for (const t of s.tasks) if (t.assignee === id) t.assignee = null;
-  });
-};
 
 // ----- Fitness (nutrición, peso, gym) -----
 export const ACTIVITY_FACTORS = { sedentary: 1.2, light: 1.375, moderate: 1.55, active: 1.725, very: 1.9 };
@@ -203,29 +110,16 @@ export const defaultBillsSeed = () => {
   ];
 };
 
-// ----- Mi tiempo (planificación personal, fuera del trabajo) -----
-export const defaultMyTime = () => ({
-  days: {},        // 'YYYY-MM-DD' -> { energy, vibes:[], blocks:[{id,time,label,emoji,category,done}], journal }
-  reflections: [], // histórico opcional de descubrimientos
-});
-
 // In-memory state (mirror of server state)
 export const state = {
-  // Los proyectos ya no se muestran en la app (dic-2026). El campo y los projectId de
-  // tareas y bloques se conservan tal cual: así el dato no se pierde y es reversible.
-  projects: [],
-  tasks: [],
-  blocks: [],
+  // Secciones que se sacaron de la app en dic-2026 (Proyectos, Board, Agenda, Pizarra, Mi tiempo,
+  // Dashboard). Nada las lee ni las escribe, pero viajan en cada guardado para no perder el dato.
+  projects: [], tasks: [], blocks: [], whiteboards: [], activity: [],
+  mytime: { days: {}, reflections: [] },
   pomodoroLog: [],
-  whiteboards: [],
-  activity: [],
   pomodoroSettings: { focus: 25, shortBreak: 5, longBreak: 15, longEvery: 4 },
-  settings: {
-    dayStartHour: 7, dayEndHour: 22, weeklyGoalHours: 35,
-    userName: 'Dario', theme: 'dark',
-  },
+  settings: { userName: 'Dario', theme: 'dark' },
   fitness: defaultFitness(),
-  mytime: defaultMyTime(),
   bills: [],   // cuentas por pagar: { id, name, amount, frequency, dueDay, payMethod, url, notes, paidMonths:[] }
   promos: [],  // promociones/cupones: { id, name, source, card, benefit, cadence, validUntil, usedDates:[], notes, url }
   // Empleado: { people: [{ id, name, salary:{amount,cur}, opening:{amount,cur,rate,favor}, months:{ 'YYYY-MM': { salary, advances:[], expenses:[], paid } } }] }
@@ -233,7 +127,7 @@ export const state = {
   // Pendientes: { categories: [{ id, name }], items: [{ id, text, done, catId, createdAt, doneAt }] }.
   // El orden de los arrays es el orden en pantalla. catId null = "Sin categoría".
   todos: { categories: [], items: [] },
-  reviews: [], // cierres semanales: { id, weekOf (lunes YYYY-MM-DD), done:[], hoursByProject, answers:{}, statusMarkdown, createdAt }
+  reviews: [], // cierres semanales: { id, weekOf (lunes YYYY-MM-DD), done:[], focusMins, answers:{}, createdAt }
   vault: null,
   lastUsed: { projectId: null, view: 'today' },
 };
@@ -464,14 +358,9 @@ export const initState = async () => {
     state.whiteboards ||= [];
     state.activity ||= [];
     state.pomodoroSettings ||= { focus: 25, shortBreak: 5, longBreak: 15, longEvery: 4 };
-    state.settings ||= { dayStartHour: 7, dayEndHour: 22, weeklyGoalHours: 35, userName: 'Dario', theme: 'dark' };
+    state.settings ||= { userName: 'Dario', theme: 'dark' };
     state.settings.userName ||= 'Dario';
     state.settings.theme ||= 'dark';
-    if (state.settings.notifEnabled === undefined) state.settings.notifEnabled = true;
-    if (state.settings.notifLeadMin === undefined) state.settings.notifLeadMin = 5;
-    if (!Array.isArray(state.settings.assignees) || !state.settings.assignees.length) {
-      state.settings.assignees = DEFAULT_ASSIGNEES.slice();
-    }
     state.lastUsed ||= { projectId: null, view: 'today' };
     // La última vista es de cada dispositivo (celu y compu no se pisan)
     try { Object.assign(state.lastUsed, JSON.parse(localStorage.getItem(LAST_USED_KEY) || '{}')); } catch { /* sin storage: queda la del server */ }
@@ -506,10 +395,6 @@ export const initState = async () => {
       state.fitness.foodLibrary = defaultFoodLibrary();
       state.fitness.foodLibraryVersion = FOOD_LIBRARY_VERSION;
     }
-    // Mi tiempo
-    state.mytime ||= defaultMyTime();
-    state.mytime.days ||= {};
-    if (!Array.isArray(state.mytime.reflections)) state.mytime.reflections = [];
     // Cuentas por pagar + promociones
     if (!Array.isArray(state.bills)) state.bills = [];
     // Backfill de campos nuevos (referencia + débito automático)
@@ -542,36 +427,6 @@ export const initState = async () => {
     state.todos = normalizeTodos(state.todos);
     // Cierres semanales (reviews) — backfill para estados anteriores
     if (!Array.isArray(state.reviews)) state.reviews = [];
-    // Migrate legacy whiteboards: notes[] → items[] with type='sticky'.
-    // Keep this idempotent so re-loads after upgrade are safe.
-    for (const wb of state.whiteboards) {
-      wb.items ||= [];
-      wb.connectors ||= [];
-      if (Array.isArray(wb.notes) && wb.notes.length) {
-        for (const n of wb.notes) {
-          if (wb.items.find(i => i.id === n.id)) continue;
-          wb.items.push({
-            id: n.id,
-            type: 'sticky',
-            x: n.x || 40, y: n.y || 40,
-            w: n.w || 180, h: n.h || 100,
-            color: n.color || 'yellow',
-            text: n.text || '',
-            createdAt: n.createdAt || Date.now(),
-          });
-        }
-        wb.notes = []; // legacy drained
-      }
-    }
-    // Backfill task tags/subtasks/assignee (older state files don't carry them)
-    for (const t of state.tasks) {
-      if (!Array.isArray(t.subtasks)) t.subtasks = [];
-      if (!Array.isArray(t.tags)) t.tags = [];
-      if (t.assignee === undefined) t.assignee = null;
-    }
-    for (const p of state.projects) {
-      if (!Array.isArray(p.resources)) p.resources = [];
-    }
     initialized = true;
     notify('init');
   } catch (e) {
@@ -594,7 +449,6 @@ export const reloadState = async () => {
     state.pomodoroLog ||= []; state.whiteboards ||= []; state.activity ||= [];
     state.settings ||= {};
     state.fitness ||= {}; state.fitness.days ||= {};
-    state.mytime ||= {}; state.mytime.days ||= {};
     if (!Array.isArray(state.reviews)) state.reviews = [];
     state.payroll ||= { people: [] };
     if (!Array.isArray(state.payroll.people)) state.payroll.people = [];
@@ -606,9 +460,6 @@ export const reloadState = async () => {
 
 export const mutate = (fn, opts = {}) => {
   const result = fn(state);
-  if (opts.activity) {
-    addActivity(opts.activity);
-  }
   notify(opts.event || 'change');
   if (!opts.skipSave) {
     mutSeq++;
@@ -618,210 +469,24 @@ export const mutate = (fn, opts = {}) => {
   return result;
 };
 
-// ----- Activity log -----
-export const addActivity = (entry) => {
-  state.activity.unshift({
-    id: uid(),
-    ts: Date.now(),
-    ...entry,
-  });
-  if (state.activity.length > 200) state.activity.length = 200;
+// ----- Pendientes -----
+// Lo que comparten Pendientes, Hoy, Pomodoro y la captura rápida.
+// Abiertos en el orden de la pestaña: por categoría y, al final, los que no tienen.
+export const openTodos = () => {
+  const { categories, items } = state.todos;
+  return [...categories, { id: null, name: '' }].flatMap(c =>
+    items.filter(i => !i.done && (i.catId || null) === c.id).map(i => ({ ...i, catName: c.name })));
 };
-
-export const removeAllTasks = () => {
-  const removed = state.tasks.length;
-  mutate(s => {
-    s.tasks = [];
-    addActivity({ type: 'task.wipe', text: `Eliminó todas las tareas (${removed})` });
-  });
-  return { removed };
+export const addTodo = (text, catId = null) => {
+  const it = { id: uid(), text, done: false, catId: catId || null, createdAt: Date.now(), doneAt: null };
+  mutate(s => { s.todos.items.push(it); });
+  return it;
 };
-
-// ----- Tasks -----
-export const addTask = (data) => {
-  const t = {
-    id: uid(),
-    text: data.text || '',
-    state: data.state || 'inbox',
-    projectId: data.projectId || null,
-    pomodoros: data.pomodoros || 0,
-    pomodorosDone: 0,
-    priority: data.priority || 'med',
-    due: data.due || null,
-    followUpAt: data.followUpAt || null,
-    recurrence: data.recurrence || null,
-    notes: data.notes || '',
-    tags: Array.isArray(data.tags) ? data.tags : [],
-    subtasks: Array.isArray(data.subtasks) ? data.subtasks : [],
-    comments: Array.isArray(data.comments) ? data.comments : [],
-    assignee: data.assignee || null,
-    createdAt: Date.now(),
-    order: Date.now(),
-  };
-  mutate(s => { s.tasks.push(t); }, {
-    activity: { type: 'task.create', text: `Nueva tarea: **${t.text || 'sin título'}**`, projectId: t.projectId, taskId: t.id },
-  });
-  return t;
-};
-
-// Append a timestamped comment to a task. Auto-syncs to the task's .md file.
-export const addTaskComment = (taskId, text) => {
-  const trimmed = (text || '').trim();
-  if (!trimmed) return null;
-  let comment;
-  mutate(s => {
-    const t = s.tasks.find(x => x.id === taskId);
-    if (!t) return;
-    t.comments ||= [];
-    comment = { id: uid(), ts: Date.now(), text: trimmed };
-    t.comments.push(comment);
-    addActivity({
-      type: 'task.comment',
-      text: `Comentó **${(t.text || 'tarea').slice(0, 40)}**: ${trimmed.slice(0, 80)}`,
-      projectId: t.projectId, taskId,
-    });
-  });
-  return comment;
-};
-
-export const deleteTaskComment = (taskId, commentId) => {
-  mutate(s => {
-    const t = s.tasks.find(x => x.id === taskId);
-    if (!t) return;
-    t.comments = (t.comments || []).filter(c => c.id !== commentId);
-  });
-};
-
-export const updateTask = (id, patch) => {
-  let recurringClone = null;
-  mutate(s => {
-    const t = s.tasks.find(x => x.id === id);
-    if (!t) return;
-    const oldState = t.state;
-    Object.assign(t, patch);
-    if (patch.state && patch.state !== oldState) {
-      const stateLabel = TASK_STATES.find(x => x.id === patch.state)?.label || patch.state;
-      addActivity({ type: 'task.state', text: `**${t.text || 'tarea'}** → ${stateLabel}`, projectId: t.projectId, taskId: id });
-      // Recurring task: when transitioning to "done", spawn the next instance
-      if (patch.state === 'done' && oldState !== 'done' && t.recurrence) {
-        const nextDue = computeNextDue(t);
-        if (nextDue) {
-          recurringClone = {
-            id: uid(),
-            text: t.text,
-            state: 'todo',
-            projectId: t.projectId,
-            pomodoros: t.pomodoros || 0,
-            pomodorosDone: 0,
-            priority: t.priority || 'med',
-            due: nextDue,
-            followUpAt: null,
-            recurrence: t.recurrence,
-            notes: t.notes || '',
-            comments: [],
-            createdAt: Date.now(),
-            order: Date.now(),
-          };
-        }
-      }
-    }
-  });
-  if (recurringClone) {
-    mutate(s => { s.tasks.push(recurringClone); }, {
-      activity: { type: 'task.recurrence', text: `🔁 Próxima instancia de **${recurringClone.text}** para ${recurringClone.due}`, projectId: recurringClone.projectId, taskId: recurringClone.id },
-    });
-  }
-};
-
-export const deleteTask = (id) => {
-  mutate(s => {
-    const t = s.tasks.find(x => x.id === id);
-    if (!t) return;
-    s.tasks = s.tasks.filter(x => x.id !== id);
-    addActivity({ type: 'task.delete', text: `Eliminó tarea **${t.text || 'sin título'}**`, projectId: t.projectId });
-  });
-};
-
-// Clone a task into the same project. Subtasks are copied (with done reset).
-// Pomodoro counts and comments do NOT carry over — a clone is a fresh start.
-// New title gets a "(copia)" suffix unless a custom one is passed in.
-export const duplicateTask = (id, overrides = {}) => {
-  const src = state.tasks.find(x => x.id === id);
-  if (!src) return null;
-  const copy = {
-    id: uid(),
-    text: overrides.text || `${src.text || 'Tarea'} (copia)`,
-    state: overrides.state || (src.state === 'done' ? 'todo' : src.state),
-    projectId: src.projectId,
-    pomodoros: src.pomodoros || 0,
-    pomodorosDone: 0,
-    priority: src.priority || 'med',
-    due: overrides.due ?? src.due ?? null,
-    followUpAt: src.followUpAt || null,
-    recurrence: null,            // recurrence is intentionally dropped — clones aren't recurring instances
-    notes: src.notes || '',
-    tags: Array.isArray(src.tags) ? src.tags.slice() : [],
-    subtasks: (src.subtasks || []).map(s => ({ id: uid(), text: s.text, done: false })),
-    comments: [],
-    assignee: src.assignee || null,
-    createdAt: Date.now(),
-    order: Date.now(),
-  };
-  mutate(s => { s.tasks.push(copy); }, {
-    activity: { type: 'task.clone', text: `Clonó tarea **${copy.text}**`, projectId: copy.projectId, taskId: copy.id },
-  });
-  return copy;
-};
-
-// Bulk move every "done" task to an "archived" state (kept in state, hidden by board).
-// Returns the count moved. Activity log gets a single entry, not one per task.
-export const archiveDoneTasks = () => {
-  let count = 0;
-  mutate(s => {
-    for (const t of s.tasks) {
-      if (t.state !== 'done') continue;
-      t.state = 'archived';
-      t.archivedAt = Date.now();
-      count++;
-    }
-    if (count > 0) {
-      addActivity({ type: 'task.archive', text: `Archivó ${count} tarea(s) hechas` });
-    }
-  });
-  return count;
-};
-
-// ----- Blocks (calendar) -----
-export const addBlock = (data) => {
-  const b = {
-    id: uid(),
-    title: data.title || '',
-    date: data.date || todayKey(),
-    start: data.start,
-    end: data.end,
-    kind: data.kind || 'work',   // 'work' | 'meeting'
-    projectId: data.projectId || null,
-    notes: data.notes || '',
-    createdAt: Date.now(),
-  };
-  mutate(s => { s.blocks.push(b); }, {
-    activity: { type: 'block.create', text: `Bloque: **${b.title || 'sin título'}** (${b.start}–${b.end})`, projectId: b.projectId },
-  });
-  return b;
-};
-
-export const updateBlock = (id, patch) => {
-  mutate(s => {
-    const b = s.blocks.find(x => x.id === id);
-    if (b) Object.assign(b, patch);
-  });
-};
-
-export const deleteBlock = (id) => {
-  mutate(s => {
-    s.blocks = s.blocks.filter(x => x.id !== id);
-  });
-};
+export const setTodoDone = (id, done) => mutate(s => {
+  const it = s.todos.items.find(i => i.id === id); if (!it) return;
+  it.done = done;
+  it.doneAt = done ? Date.now() : null;
+});
 
 // ----- Pomodoros -----
 export const logPomodoro = (data) => {
@@ -829,146 +494,14 @@ export const logPomodoro = (data) => {
     id: uid(),
     completedAt: Date.now(),
     duration: data.duration,
-    taskId: data.taskId || null,
-    projectId: data.projectId || null,
+    todoId: data.todoId || null, // los registros viejos traen taskId y projectId (Board)
     type: data.type || 'focus',
   };
   mutate(s => {
     s.pomodoroLog.unshift(p);
     if (s.pomodoroLog.length > 1000) s.pomodoroLog.length = 1000;
-    if (data.taskId) {
-      const t = s.tasks.find(x => x.id === data.taskId);
-      if (t) t.pomodorosDone = (t.pomodorosDone || 0) + 1;
-    }
-  }, {
-    activity: { type: 'pomo', text: `Completó pomodoro 🍅 (${data.duration}m)`, projectId: data.projectId, taskId: data.taskId },
   });
 };
-
-// ----- Whiteboards -----
-// Default sizes per item type — kept here so views/whiteboard.js stays slim.
-const WB_DEFAULTS = {
-  sticky:    { w: 180, h: 110, color: 'yellow' },
-  rect:      { w: 220, h: 130, color: 'blue' },
-  ellipse:   { w: 200, h: 130, color: 'green' },
-  text:      { w: 200, h: 40,  color: 'plain' },
-  checklist: { w: 240, h: 180, color: 'violet' },
-};
-
-export const addWhiteboard = (data = {}) => {
-  const wb = {
-    id: uid(),
-    name: data.name || 'Pizarra',
-    notes: [],          // legacy, kept empty
-    items: [],
-    connectors: [],
-    createdAt: Date.now(),
-  };
-  mutate(s => { s.whiteboards.push(wb); });
-  return wb;
-};
-
-export const updateWhiteboard = (id, patch) => {
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === id);
-    if (wb) Object.assign(wb, patch);
-  });
-};
-
-export const deleteWhiteboard = (id) => {
-  mutate(s => { s.whiteboards = s.whiteboards.filter(x => x.id !== id); });
-};
-
-// ----- Whiteboard items (unified: sticky, rect, ellipse, text, checklist) -----
-export const addWhiteboardItem = (wbId, data = {}) => {
-  const type = data.type || 'sticky';
-  const def = WB_DEFAULTS[type] || WB_DEFAULTS.sticky;
-  const item = {
-    id: uid(),
-    type,
-    x: data.x ?? 40,
-    y: data.y ?? 40,
-    w: data.w ?? def.w,
-    h: data.h ?? def.h,
-    color: data.color || def.color,
-    text: data.text ?? '',
-    todos: type === 'checklist' ? (data.todos || []) : undefined,
-    createdAt: Date.now(),
-  };
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === wbId);
-    if (!wb) return;
-    wb.items ||= [];
-    wb.items.push(item);
-  });
-  return item;
-};
-
-export const updateWhiteboardItem = (wbId, itemId, patch) => {
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === wbId);
-    if (!wb) return;
-    const it = (wb.items || []).find(x => x.id === itemId);
-    if (it) Object.assign(it, patch);
-  });
-};
-
-export const deleteWhiteboardItem = (wbId, itemId) => {
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === wbId);
-    if (!wb) return;
-    wb.items = (wb.items || []).filter(x => x.id !== itemId);
-    // Drop any connector that pointed at this item — orphaned arrows are noise.
-    wb.connectors = (wb.connectors || []).filter(c => c.from !== itemId && c.to !== itemId);
-  });
-};
-
-// ----- Whiteboard connectors (arrows between items) -----
-export const addWhiteboardConnector = (wbId, data) => {
-  if (!data?.from || !data?.to || data.from === data.to) return null;
-  const conn = {
-    id: uid(),
-    from: data.from,
-    to: data.to,
-    color: data.color || 'accent',
-    label: data.label || '',
-    style: data.style || 'solid',
-    createdAt: Date.now(),
-  };
-  let added = null;
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === wbId);
-    if (!wb) return;
-    wb.connectors ||= [];
-    // Don't duplicate the same arrow direction
-    if (wb.connectors.find(c => c.from === conn.from && c.to === conn.to)) return;
-    wb.connectors.push(conn);
-    added = conn;
-  });
-  return added;
-};
-
-export const updateWhiteboardConnector = (wbId, id, patch) => {
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === wbId);
-    if (!wb) return;
-    const c = (wb.connectors || []).find(x => x.id === id);
-    if (c) Object.assign(c, patch);
-  });
-};
-
-export const deleteWhiteboardConnector = (wbId, id) => {
-  mutate(s => {
-    const wb = s.whiteboards.find(x => x.id === wbId);
-    if (!wb) return;
-    wb.connectors = (wb.connectors || []).filter(x => x.id !== id);
-  });
-};
-
-// Legacy shims — old callers (and any external scripts) still work.
-export const addWhiteboardNote    = (wbId, note)         => addWhiteboardItem(wbId, { type: 'sticky', ...note });
-export const updateWhiteboardNote = (wbId, id, patch)    => updateWhiteboardItem(wbId, id, patch);
-export const deleteWhiteboardNote = (wbId, id)           => deleteWhiteboardItem(wbId, id);
 
 // ----- Settings / Vault -----
 export const updateSettings = (patch) => {

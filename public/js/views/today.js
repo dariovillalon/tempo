@@ -1,11 +1,10 @@
-// today.js — daily standup view: greeting, key metrics, today's plan
+// today.js — Hoy: qué sigue, reuniones, pendientes y lo que vence
 
-import { state, updateTask } from '../state.js';
+import { state, openTodos, addTodo, setTodoDone } from '../state.js';
 import { api } from '../api.js';
-import { todayKey, fmtDate, dayName, minsBetween, minsToHrs, escapeHtml, addDays, pad, pomodoroStreak } from '../utils.js';
+import { todayKey, fmtDate, minsToHrs, escapeHtml, pad, pomodoroStreak } from '../utils.js';
 import { router } from '../router.js';
-import { openTaskModal } from '../components/taskModal.js';
-import { openBlockModal } from '../components/blockModal.js';
+import { toast } from '../components/toast.js';
 import { openReviewModal } from '../components/reviewModal.js';
 import { fitnessTodaySnapshot } from './fitness.js';
 import { promosForDay } from './promos.js';
@@ -45,17 +44,14 @@ const ACTIVE_BREAKS = [
 ];
 const activeBreakTip = () => ACTIVE_BREAKS[new Date().getHours() % ACTIVE_BREAKS.length];
 
-// Tablero "Lo que sigue": próxima comida, próximo evento, estado nutrición/agua, pausa activa, recomendación y tip del día.
-const buildNextUp = (tk) => {
+// Tablero "Lo que sigue": próxima comida, estado nutrición/agua, pausa activa y recomendación.
+const buildNextUp = () => {
   const snap = fitnessTodaySnapshot();
-  const now = new Date(); const nowHHMM = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const nextEv = state.blocks.filter(b => b.date === tk && b.start && b.start >= nowHHMM).sort((a, b) => a.start < b.start ? -1 : 1)[0];
   const rows = [];
   if (snap.hasProfile && snap.nextMeal) {
     const hh = String(snap.nextMeal.hour).padStart(2, '0');
     rows.push(`<div class="nx-row"><span class="nx-ico">🍽️</span><div><b>Próxima comida:</b> ${escapeHtml(snap.nextMeal.label)} · ~${hh}:00 <span class="muted">(~${snap.nextMeal.kcal} kcal, ${snap.nextMeal.prot} g prot)</span></div></div>`);
   }
-  if (nextEv) rows.push(`<div class="nx-row"><span class="nx-ico">${nextEv.kind === 'meeting' ? '📅' : '💼'}</span><div><b>Próximo en agenda:</b> ${escapeHtml(nextEv.start)} · ${escapeHtml(nextEv.title || '(sin título)')}</div></div>`);
   let chips = '';
   if (snap.hasProfile) {
     const chip = (lbl, val, goal, unit, ok) => `<span class="nx-chip ${ok ? 'ok' : ''}">${lbl} ${val}/${goal}${unit}</span>`;
@@ -69,11 +65,13 @@ const buildNextUp = (tk) => {
   const rec = snap.recommendation ? `<div class="nx-row"><span class="nx-ico">💡</span><div><b>Recomendación:</b> ${escapeHtml(snap.recommendation.text)}</div></div>` : '';
   const breakRow = `<div class="nx-row"><span class="nx-ico">🤸</span><div><b>Pausa activa:</b> ${escapeHtml(activeBreakTip())}</div></div>`;
   const prompt = !snap.hasProfile ? '<div class="muted text-xs">Completá tu perfil en Fitness para ver comida, proteína y agua acá.</div>' : '';
-  const tip = dailyMoneyTip();
   const inner = rows.join('') + chips + alertsHtml + breakRow + rec + prompt;
-  return `<div class="card nextup-card"><div class="card-title">Lo que sigue</div>${inner || '<div class="muted text-xs">Nada pendiente ahora mismo. 👌</div>'}</div>
-    ${buildHoyTambien()}
-    <div class="card moneytip-card"><div class="nx-row"><span class="nx-ico">💰</span><div><b>Psicología del dinero · cap. ${tip.n}:</b> ${escapeHtml(tip.text)}</div></div></div>`;
+  return `<div class="card nextup-card"><div class="card-title">Lo que sigue</div>${inner || '<div class="muted text-xs">Nada pendiente ahora mismo. 👌</div>'}</div>`;
+};
+
+const buildMoneyTip = () => {
+  const tip = dailyMoneyTip();
+  return `<div class="card moneytip-card"><div class="nx-row"><span class="nx-ico">💰</span><div><b>Psicología del dinero · cap. ${tip.n}:</b> ${escapeHtml(tip.text)}</div></div></div>`;
 };
 
 // --- Card "Hoy también": promos que aplican hoy, cuentas por vencer y BTC.
@@ -108,7 +106,7 @@ const buildHoyTambien = () => {
   const hasContent = promosHoy.length > 0 || cuentas.length > 0;
   // Sin promos ni cuentas, la card entera queda oculta (nada de chrome muerto);
   // se muestra sola si después llega el precio de BTC.
-  return `<div class="card" id="hoy-tambien" style="margin-top:14px${hasContent ? '' : ';display:none'}">
+  return `<div class="card" id="hoy-tambien" ${hasContent ? '' : 'style="display:none"'}>
     <div class="card-title">Hoy también</div>
     ${promoSec}${cuentasSec}${btcSec}
   </div>`;
@@ -150,28 +148,26 @@ const loadHoyBtc = async (root) => {
   const card = root.querySelector('#hoy-tambien'); if (card) card.style.display = '';
 };
 
-// Cache today's calendar events briefly so URL changes / vault edits are seen quickly.
-let calendarCache = { day: null, events: [], fetchedAt: 0 };
-const TODAY_MEETINGS_TTL_MS = 60 * 1000;
+// --- Reuniones de hoy: salen de los calendarios de Google conectados en Ajustes.
+// Se cachean un minuto; la card queda oculta mientras no haya un calendario conectado.
+const EMPTY_MEETINGS = { day: null, events: [], connected: false, fetchedAt: 0 };
+let meetings = EMPTY_MEETINGS;
+const MEETINGS_TTL_MS = 60 * 1000;
+export const invalidateMeetingsCache = () => { meetings = EMPTY_MEETINGS; };
 const loadTodayMeetings = async (root) => {
   const key = todayKey();
-  if (calendarCache.day === key && (Date.now() - calendarCache.fetchedAt) < TODAY_MEETINGS_TTL_MS) return;
+  if (meetings.day === key && (Date.now() - meetings.fetchedAt) < MEETINGS_TTL_MS) return;
   try {
-    const start = new Date(); start.setHours(0,0,0,0);
-    const end = new Date(start); end.setHours(23,59,59,999);
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const end = new Date(start); end.setHours(23, 59, 59, 999);
     const res = await api.getCalendarEvents(start.toISOString(), end.toISOString());
-    calendarCache = {
-      day: key,
-      events: res.connected ? (res.events || []) : [],
-      connected: !!res.connected,
-      fetchedAt: Date.now(),
-    };
-    const agenda = root.querySelector('#today-agenda');
-    if (agenda) agenda.innerHTML = renderAgendaInner();
-    wireAgenda(root);
+    meetings = { day: key, events: res.connected ? (res.events || []) : [], connected: !!res.connected, fetchedAt: Date.now() };
   } catch (e) {
-    calendarCache = { day: key, events: [], connected: false, fetchedAt: Date.now() };
+    console.warn('[hoy] no pude leer el calendario', e);
+    meetings = { ...EMPTY_MEETINGS, day: key, fetchedAt: Date.now() };
   }
+  const card = root.querySelector('#today-meetings');
+  if (card) { card.style.display = meetings.connected ? '' : 'none'; card.innerHTML = renderMeetings(); }
 };
 
 const greeting = () => {
@@ -182,67 +178,64 @@ const greeting = () => {
   return 'Buenas noches';
 };
 
+const TODOS_EN_HOY = 8;
+
+const renderTodosCard = () => {
+  const open = openTodos();
+  const rows = open.slice(0, TODOS_EN_HOY).map(t => `
+    <label class="hoy-todo">
+      <input type="checkbox" data-hoy-done="${t.id}">
+      <span class="hoy-todo-text">${escapeHtml(t.text || '(sin texto)')}</span>
+      ${t.catName ? `<span class="muted text-xs">${escapeHtml(t.catName)}</span>` : ''}
+    </label>`).join('');
+  const rest = open.length - TODOS_EN_HOY;
+  return `<div class="card">
+    <div class="card-header">
+      <div class="card-title">Pendientes</div>
+      <button class="btn btn-sm btn-ghost" id="hoy-todos-all">${rest > 0 ? `Ver los ${open.length}` : 'Abrir'} →</button>
+    </div>
+    <input type="text" class="input" id="hoy-todo-new" value="${escapeHtml(draft)}" placeholder="Agregar pendiente… (Enter)" enterkeyhint="done">
+    <div class="hoy-todos">${rows || '<div class="muted text-sm" style="padding:8px 0">Nada pendiente. 👌</div>'}</div>
+  </div>`;
+};
+
+// Hoy se redibuja entera (al agregar uno, al volver a la pestaña): el campo conserva
+// lo que estabas escribiendo y el foco.
+let draft = '';
+let draftFocusAt = 0;
+
 export const renderToday = (root) => {
   const tk = todayKey();
-  const today = new Date();
-
-  // --- metrics
-  const blocksToday = state.blocks.filter(b => b.date === tk);
-  const trackedToday = blocksToday.reduce((sum, b) => sum + minsBetween(b.start, b.end), 0);
-
   const pomosToday = state.pomodoroLog.filter(p =>
     todayKey(new Date(p.completedAt)) === tk && p.type !== 'break').length;
-
-  const tasksDoing = state.tasks.filter(t => t.state === 'doing').length;
-  const overdueTasks = state.tasks.filter(t =>
-    t.state !== 'done' && t.due && t.due < tk).length;
-
   const streak = pomodoroStreak(state.pomodoroLog);
+  const open = state.todos.items.filter(i => !i.done).length;
+  const doneToday = state.todos.items.filter(i => i.done && i.doneAt && todayKey(new Date(i.doneAt)) === tk).length;
+  const kbd = (k) => `<kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">${k}</kbd>`;
 
-  const dueToday = state.tasks.filter(t =>
-    (t.due === tk || t.state === 'doing') && t.state !== 'done')
-    .sort((a, b) => {
-      const pri = { high: 0, med: 1, low: 2 };
-      return (pri[a.priority] || 1) - (pri[b.priority] || 1);
-    });
-
-  // Follow-ups due today (or overdue follow-ups)
-  const followUpsToday = state.tasks
-    .filter(t => t.state !== 'done' && t.followUpAt && t.followUpAt <= tk)
-    .sort((a, b) => (a.followUpAt || '').localeCompare(b.followUpAt || ''));
-
-  // Overdue tasks not in doing (those already show in dueToday)
-  const overdueList = state.tasks
-    .filter(t => t.state !== 'done' && t.due && t.due < tk && t.state !== 'doing')
-    .sort((a, b) => a.due.localeCompare(b.due));
-
-  // --- render
   root.innerHTML = `
     <div class="today-grid">
-      <div>
-        <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:6px;flex-wrap:wrap">
-          <h1 class="today-greeting" style="margin:0">${greeting()}, <span class="accent">${escapeHtml(state.settings?.userName || 'Dario')}</span>.</h1>
-          <button class="btn btn-secondary btn-sm" id="close-day-btn" title="Cerrar la semana — repaso semanal (guarda en Tempo y, si hay vault, también ahí)">📝 Cerrar semana</button>
+      <div class="col gap-14">
+        <div>
+          <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:6px;flex-wrap:wrap">
+            <h1 class="today-greeting" style="margin:0">${greeting()}, <span class="accent">${escapeHtml(state.settings?.userName || 'Dario')}</span>.</h1>
+            <button class="btn btn-secondary btn-sm" id="close-week-btn" title="Repaso semanal: guarda en Tempo y, si hay vault, también ahí">📝 Cerrar semana</button>
+          </div>
+          <div class="today-date" style="margin-bottom:0">${fmtDate(new Date(), { weekday: true, year: true })}</div>
         </div>
-        <div class="today-date">${fmtDate(today, { weekday: true, year: true })}</div>
 
-        ${buildNextUp(tk)}
+        ${buildNextUp()}
 
-        <div class="today-stats">
+        <div class="today-stats" style="margin-bottom:0">
           <div class="stat-card">
-            <div class="stat-label">Trackeado hoy</div>
-            <div class="stat-value">${minsToHrs(trackedToday) || '0m'}</div>
-            <div class="stat-trend">${blocksToday.length} bloque${blocksToday.length === 1 ? '' : 's'}</div>
+            <div class="stat-label">Pendientes</div>
+            <div class="stat-value">${open}</div>
+            <div class="stat-trend">${doneToday} hecho${doneToday === 1 ? '' : 's'} hoy</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Pomodoros</div>
             <div class="stat-value">${pomosToday} <span class="unit">🍅</span></div>
             <div class="stat-trend">enfoque hoy</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">En curso</div>
-            <div class="stat-value">${tasksDoing}</div>
-            <div class="stat-trend">tarea${tasksDoing === 1 ? '' : 's'} activa${tasksDoing === 1 ? '' : 's'}</div>
           </div>
           <div class="stat-card streak-card">
             <div class="stat-label">Racha</div>
@@ -251,246 +244,76 @@ export const renderToday = (root) => {
           </div>
         </div>
 
-        <div class="card" id="today-agenda-card">
-          <div class="card-header">
-            <div class="card-title">Agenda de hoy</div>
-            <div class="row gap-6">
-              <button class="btn btn-sm btn-ghost" id="add-block-today">+ Bloque</button>
-              <button class="btn btn-sm btn-ghost" id="add-task-today">+ Tarea</button>
-            </div>
-          </div>
-          <div id="today-agenda">${renderAgendaInner()}</div>
-        </div>
+        <div class="card" id="today-meetings" ${meetings.connected ? '' : 'style="display:none"'}>${renderMeetings()}</div>
 
-        <div class="card" style="margin-top:14px">
-          <div class="card-header">
-            <div class="card-title">Tareas de hoy</div>
-            <div class="card-sub">${dueToday.length}</div>
-          </div>
-          ${dueToday.length === 0
-            ? `<div class="empty" style="padding:18px"><div class="empty-title">Día limpio</div>No hay tareas marcadas para hoy.</div>`
-            : `<div class="today-list">${dueToday.map(renderTaskRow).join('')}</div>`}
-        </div>
-
-        ${followUpsToday.length > 0 ? `
-          <div class="card" style="margin-top:14px;border-left:3px solid var(--violet)">
-            <div class="card-header">
-              <div class="card-title">Seguimientos de hoy</div>
-              <div class="card-sub">${followUpsToday.length}</div>
-            </div>
-            <div class="today-list">${followUpsToday.map(renderTaskRow).join('')}</div>
-          </div>
-        ` : ''}
-
-        ${overdueList.length > 0 ? `
-          <div class="card" style="margin-top:14px;border-left:3px solid var(--red)">
-            <div class="card-header">
-              <div class="card-title">Atrasadas</div>
-              <div class="card-sub">${overdueList.length}</div>
-            </div>
-            <div class="today-list">${overdueList.slice(0, 8).map(renderTaskRow).join('')}</div>
-          </div>
-        ` : ''}
+        ${renderTodosCard()}
       </div>
 
       <aside class="col gap-14">
-        ${overdueTasks > 0 ? `
-          <div class="card" style="border-color:var(--red);background:var(--red-soft)">
-            <div class="card-title" style="color:var(--red-text)">⚠️ ${overdueTasks} tarea${overdueTasks === 1 ? '' : 's'} vencida${overdueTasks === 1 ? '' : 's'}</div>
-            <div class="card-sub" style="margin-top:6px">Revisá el board para reorganizar.</div>
-            <button class="btn btn-sm btn-ghost" id="goto-board" style="margin-top:8px">Ir al Board →</button>
-          </div>
-        ` : ''}
-
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">Esta semana</div>
-          </div>
-          ${renderWeekChart()}
-        </div>
-
+        ${buildHoyTambien()}
+        ${buildMoneyTip()}
         <div class="card">
           <div class="card-header">
             <div class="card-title">Atajos</div>
           </div>
           <div class="col gap-6" style="font-size:12.5px;color:var(--text-2)">
-            <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">⌘K</kbd> · búsqueda</div>
-            <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">g</kbd> + <kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">t/c/b/p/o/f</kbd> · navegar</div>
-            <div><kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">n</kbd> · nueva tarea · <kbd style="font-family:var(--font-mono);background:var(--surface-3);padding:2px 6px;border-radius:4px">?</kbd> · ayuda</div>
+            <div>${kbd('⌘K')} · búsqueda</div>
+            <div>${kbd('g')} + ${kbd('h/l/p/o/f/c/v')} · navegar</div>
+            <div>${kbd('n')} · nuevo pendiente · ${kbd('?')} · ayuda</div>
           </div>
         </div>
       </aside>
     </div>
   `;
 
-  root.querySelectorAll('.today-task[data-task]').forEach(node => {
-    const id = node.dataset.task;
-    node.querySelector('.check').addEventListener('click', (e) => {
-      e.stopPropagation();
-      const t = state.tasks.find(x => x.id === id);
-      updateTask(id, { state: t.state === 'done' ? 'todo' : 'done' });
-      router.refresh();
-    });
-    node.addEventListener('click', () => openTaskModal({ id }));
+  root.querySelectorAll('[data-hoy-done]').forEach(c => c.addEventListener('change', () => {
+    const id = c.dataset.hoyDone;
+    setTodoDone(id, true);
+    toast('Pendiente hecho', 'success', { actionLabel: 'Deshacer', duration: 6000, onAction: () => setTodoDone(id, false) });
+  }));
+  const add = root.querySelector('#hoy-todo-new');
+  add.addEventListener('input', () => { draft = add.value; });
+  add.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const text = add.value.trim();
+    if (!text) return;
+    draft = '';
+    addTodo(text);
+    toast('Agregado a Pendientes', 'success');
   });
+  window._viewCleanup = () => { if (document.activeElement === add) draftFocusAt = Date.now(); };
+  if (Date.now() - draftFocusAt < 500) { add.focus(); add.setSelectionRange(add.value.length, add.value.length); }
+  root.querySelector('#hoy-todos-all').addEventListener('click', () => router.go('todos'));
+  root.querySelector('#close-week-btn').addEventListener('click', openReviewModal);
 
-  wireAgenda(root);
-
-  // Refresh meetings async; reuse cache if same day
   loadTodayMeetings(root);
-
   // BTC de "Hoy también": async, fire-and-forget — jamás bloquea el render.
   loadHoyBtc(root);
-
-  const goB = root.querySelector('#goto-board'); if (goB) goB.addEventListener('click', () => router.go('board'));
-  root.querySelector('#add-block-today').addEventListener('click', () => openBlockModal({ date: tk }));
-  root.querySelector('#add-task-today').addEventListener('click', () => openTaskModal({ state: 'doing' }));
-  const closeDay = root.querySelector('#close-day-btn');
-  if (closeDay) closeDay.addEventListener('click', () => openReviewModal('week'));
 };
 
 const fmtHHMM = (date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
-// Build the unified agenda (calendar meetings + Tempo blocks) sorted by start time.
-const renderAgendaInner = () => {
-  const tk = todayKey();
-  const blocks = state.blocks.filter(b => b.date === tk).map(b => {
-    return {
-      kind: 'block',
-      id: b.id,
-      title: b.title || '(sin título)',
-      start: b.start, end: b.end,
-      sortKey: b.start,
-      mins: minsBetween(b.start, b.end),
-    };
-  });
-
-  const events = (calendarCache.events || []).map(ev => {
+const renderMeetings = () => {
+  const items = meetings.events.map(ev => {
     const s = new Date(ev.start);
     const e = new Date(ev.end);
-    const allDay = !!ev.allDay;
     return {
-      kind: 'meeting',
-      id: ev.uid,
-      title: ev.summary,
-      location: ev.location,
-      description: ev.description,
-      start: allDay ? '00:00' : fmtHHMM(s),
-      end: allDay ? '23:59' : fmtHHMM(e),
-      sortKey: allDay ? '00:00' : fmtHHMM(s),
-      allDay,
+      title: ev.summary || '(sin título)', location: ev.location, allDay: !!ev.allDay, s, e,
       mins: Math.max(0, Math.round((e - s) / 60000)),
     };
-  });
-
-  const items = [...events, ...blocks].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-
-  if (!items.length) {
-    const calMsg = calendarCache.connected
-      ? 'Sin reuniones ni bloques. Creá uno con + Bloque o conectá tu calendario en Ajustes.'
-      : 'Sin bloques planificados. Conectá Google Calendar (Ajustes) para ver tus reuniones acá.';
-    return `<div class="empty" style="padding:18px"><div class="empty-title">Día limpio</div>${calMsg}</div>`;
-  }
-
-  // Find the next upcoming item (for highlight)
+  }).sort((a, b) => (b.allDay - a.allDay) || (a.s - b.s));
   const now = new Date();
-  const nowHHMM = fmtHHMM(now);
-  const nextIdx = items.findIndex(it => it.sortKey >= nowHHMM);
-
-  return `
-    <div class="agenda-list">
-      ${items.map((it, i) => {
-        const isNext = i === nextIdx;
-        const past = it.end < nowHHMM && it.end !== '23:59';
-        const color = it.kind === 'meeting' ? 'var(--blue)' : 'var(--accent)';
-        return `
-          <div class="agenda-row ${isNext ? 'is-next' : ''} ${past ? 'is-past' : ''} ${it.kind}" data-${it.kind}="${escapeHtml(it.id || '')}">
-            <div class="agenda-time">
-              <div class="t-start">${escapeHtml(it.start)}</div>
-              <div class="t-end">${escapeHtml(it.end)}</div>
-            </div>
-            <div class="agenda-bar" style="background:${color}"></div>
-            <div class="agenda-body">
-              <div class="agenda-title">
-                ${it.kind === 'meeting' ? '<span class="agenda-tag">📅</span>' : ''}
-                ${escapeHtml(it.title)}
-              </div>
-              <div class="agenda-meta">
-                ${it.kind === 'meeting'
-                  ? `${it.allDay ? 'todo el día' : minsToHrs(it.mins)}${it.location ? ' · 📍 ' + escapeHtml(it.location) : ''}`
-                  : minsToHrs(it.mins)}
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-};
-
-const wireAgenda = (root) => {
-  root.querySelectorAll('.agenda-row[data-block]').forEach(node => {
-    node.addEventListener('click', () => openBlockModal({ id: node.dataset.block }));
-  });
-  // Meetings open block creation pre-filled with the meeting's time/title for time tracking
-  root.querySelectorAll('.agenda-row[data-meeting]').forEach(node => {
-    node.addEventListener('click', () => {
-      const title = node.querySelector('.agenda-title')?.textContent.trim().replace(/^📅\s*/, '');
-      const start = node.querySelector('.t-start')?.textContent;
-      const end = node.querySelector('.t-end')?.textContent;
-      openBlockModal({ date: todayKey(), start, end, title });
-    });
-  });
-};
-
-const renderTaskRow = (t) => {
-  const isDone = t.state === 'done';
-  const isOverdue = t.due && t.due < todayKey() && !isDone;
-  return `
-    <div class="today-task ${isDone ? 'done' : ''}" data-task="${t.id}">
-      <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
-      <div class="text">${escapeHtml(t.text)}</div>
-      <div class="meta">
-        ${t.priority === 'high' ? '<span class="pill" style="background:var(--red-soft);color:var(--red-text)">alta</span>' : ''}
-        ${isOverdue ? `<span class="pill" style="background:var(--red-soft);color:var(--red-text)">vencida</span>` : ''}
-        ${t.pomodoros ? `<span class="pill" style="font-family:var(--font-mono)">${t.pomodorosDone || 0}/${t.pomodoros}🍅</span>` : ''}
+  const next = items.find(it => !it.allDay && it.s >= now);
+  const head = `<div class="card-header"><div class="card-title">Reuniones de hoy</div><div class="card-sub">${items.length}</div></div>`;
+  if (!items.length) return `${head}<div class="muted text-sm">Sin reuniones hoy.</div>`;
+  return `${head}<div class="agenda-list">${items.map(it => `
+    <div class="agenda-row ${it === next ? 'is-next' : ''} ${!it.allDay && it.e < now ? 'is-past' : ''}">
+      <div class="agenda-time">${it.allDay ? '<div>todo el día</div>' : `<div>${fmtHHMM(it.s)}</div><div class="t-end">${fmtHHMM(it.e)}</div>`}</div>
+      <div class="agenda-bar"></div>
+      <div class="agenda-body">
+        <div class="agenda-title">${escapeHtml(it.title)}</div>
+        <div class="agenda-meta">${[it.allDay ? '' : minsToHrs(it.mins), it.location ? '📍 ' + escapeHtml(it.location) : ''].filter(Boolean).join(' · ')}</div>
       </div>
-    </div>
-  `;
-};
-
-const renderWeekChart = () => {
-  const today = new Date();
-  const days = [];
-  for (let i = 6; i >= 0; i--) days.push(addDays(today, -i));
-
-  const max = Math.max(1, ...days.map(d => {
-    const k = todayKey(d);
-    return state.blocks.filter(b => b.date === k).reduce((s, b) => s + minsBetween(b.start, b.end), 0);
-  }));
-
-  const bars = days.map(d => {
-    const k = todayKey(d);
-    const mins = state.blocks.filter(b => b.date === k).reduce((s, b) => s + minsBetween(b.start, b.end), 0);
-    const h = Math.max(2, (mins / max) * 110);
-    const isToday = k === todayKey();
-    return `
-      <div class="bar-wrap" title="${minsToHrs(mins) || '0'}">
-        <div class="bar ${mins > 0 ? 'has-time' : ''}" style="height:${h}px;background:${isToday ? 'var(--accent)' : ''}"></div>
-        <div class="label" style="${isToday ? 'color:var(--accent-text);font-weight:600' : ''}">${dayName(d, true).slice(0, 1).toUpperCase()}</div>
-      </div>
-    `;
-  }).join('');
-
-  const total = days.reduce((s, d) => {
-    const k = todayKey(d);
-    return s + state.blocks.filter(b => b.date === k).reduce((ss, b) => ss + minsBetween(b.start, b.end), 0);
-  }, 0);
-
-  return `
-    <div class="time-chart">${bars}</div>
-    <div style="font-size:11px;color:var(--text-3);text-align:center;margin-top:6px">
-      Total: <strong style="color:var(--text)">${minsToHrs(total) || '0'}</strong>
-    </div>
-  `;
+    </div>`).join('')}</div>`;
 };

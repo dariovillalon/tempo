@@ -52,9 +52,12 @@ En la **Mac** (`start.command`) ves el vault completo y podés editar. En el **c
 
 Para ver qué sube y qué se queda en la Mac: `node obsidian-nube.mjs --prueba`. Las carpetas se eligen en `data/obsidian-nube.json`.
 
-## Mi tiempo (anti-workaholic)
+## Hoy y Pendientes
 
-Elegís energía y ganas → te da ideas para vos. Tiene balance semanal, un empuje a **bajo desgaste** cuando ya entrenaste, y un botón **"🎲 Sorprendeme"** para cuando no querés elegir.
+- **Hoy** — qué sigue, tus pendientes (los tachás o agregás ahí mismo), las reuniones de Google Calendar y lo que vence.
+- **Pendientes** — la lista completa, con categorías. Se ordena arrastrando desde ⋮⋮.
+- **Captura rápida** (`⌘K` o `n`) — escribís y Enter: queda en Pendientes.
+- **Pomodoro** — elegís un pendiente y arrancás; "Modo foco" lo muestra a pantalla completa.
 
 ---
 

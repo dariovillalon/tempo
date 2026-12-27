@@ -1,70 +1,23 @@
 // quickCapture.js — Cmd+K command palette + search
 
-import { state, addTask } from '../state.js';
+import { openTodos, addTodo } from '../state.js';
 import { api } from '../api.js';
 import { toast } from './toast.js';
 import { router } from '../router.js';
-import { escapeHtml, debounce, todayKey, addDays } from '../utils.js';
-import { openTaskModal } from './taskModal.js';
-
-// Parse "tarea texto @viernes #high 🍅3" into structured fields.
-// Recognised tokens (any order, anywhere):
-//   @YYYY-MM-DD | @hoy | @manana | @ayer | @lunes..@domingo | @+N
-//   #high | #med | #low | #alta | #media | #baja | #urgente
-//   🍅N or 🍅(N) or pomo:N
-const PRIORITY_MAP = { alta: 'high', media: 'med', baja: 'low', urgente: 'high' };
-const DAY_NAMES = {
-  lun: 1, mar: 2, mie: 3, mié: 3, jue: 4, vie: 5, sab: 6, sáb: 6, dom: 0,
-  lunes: 1, martes: 2, miercoles: 3, miércoles: 3, jueves: 4, viernes: 5, sabado: 6, sábado: 6, domingo: 0,
-  mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 0,
-};
-const _todayKey = (d) => todayKey(d);
-const parseDateExpr = (raw) => {
-  if (!raw) return null;
-  const s = raw.toLowerCase().trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const today = new Date(); today.setHours(0,0,0,0);
-  if (s === 'hoy' || s === 'today') return _todayKey(today);
-  if (['manana','mañana','tomorrow','tom'].includes(s)) return _todayKey(addDays(today, 1));
-  if (s === 'ayer') return _todayKey(addDays(today, -1));
-  if (/^\+\d+$/.test(s)) return _todayKey(addDays(today, parseInt(s.slice(1), 10)));
-  const dayIdx = DAY_NAMES[s] ?? DAY_NAMES[s.slice(0, 3)];
-  if (dayIdx != null) {
-    let cursor = new Date(today);
-    do { cursor = addDays(cursor, 1); } while (cursor.getDay() !== dayIdx);
-    return _todayKey(cursor);
-  }
-  return null;
-};
-const parseQuickCapture = (q) => {
-  const parsed = { text: q, priority: 'med', due: null, pomodoros: 0, recognized: [] };
-  let s = q;
-  // priority
-  const pri = s.match(/(?:^|\s)#(high|med|low|alta|media|baja|urgente)\b/i);
-  if (pri) { s = s.replace(pri[0], ' '); const v = pri[1].toLowerCase(); parsed.priority = PRIORITY_MAP[v] || v; parsed.recognized.push(`prioridad:${parsed.priority}`); }
-  // pomodoros
-  const pom = s.match(/(?:^|\s)(?:🍅\s*\(?\s*(\d+)\s*\)?|pomo:(\d+))/i);
-  if (pom) { s = s.replace(pom[0], ' '); parsed.pomodoros = parseInt(pom[1] || pom[2], 10) || 0; parsed.recognized.push(`🍅${parsed.pomodoros}`); }
-  // due date
-  const due = s.match(/(?:^|\s)@([\w+\-áéíóúñ]+)/i);
-  if (due) {
-    const d = parseDateExpr(due[1]);
-    if (d) { s = s.replace(due[0], ' '); parsed.due = d; parsed.recognized.push(`vence:${d}`); }
-  }
-  parsed.text = s.trim().replace(/\s+/g, ' ');
-  return parsed;
-};
+import { escapeHtml, debounce } from '../utils.js';
 
 const COMMANDS = [
-  { cmd: '/hoy',       label: 'Ir a Hoy',         route: 'today' },
-  { cmd: '/dashboard', label: 'Ir a Dashboard',   route: 'dashboard' },
-  { cmd: '/calendar',  label: 'Ir a Calendario',  route: 'calendar' },
-  { cmd: '/board',     label: 'Ir a Board',       route: 'board' },
-  { cmd: '/pizarra',   label: 'Ir a Pizarra',     route: 'whiteboard' },
-  { cmd: '/pomodoro',  label: 'Ir a Pomodoro',    route: 'pomodoro' },
-  { cmd: '/obsidian',  label: 'Ir a Obsidian',    route: 'obsidian' },
-  { cmd: '/ajustes',   label: 'Ir a Ajustes',     route: 'settings' },
-  { cmd: '/nueva',     label: 'Nueva tarea (modal)', action: 'new-task' },
+  { cmd: '/hoy',        label: 'Ir a Hoy',         route: 'today' },
+  { cmd: '/pendientes', label: 'Ir a Pendientes',  route: 'todos' },
+  { cmd: '/pomodoro',   label: 'Ir a Pomodoro',    route: 'pomodoro' },
+  { cmd: '/obsidian',   label: 'Ir a Obsidian',    route: 'obsidian' },
+  { cmd: '/fitness',    label: 'Ir a Fitness',     route: 'fitness' },
+  { cmd: '/cuentas',    label: 'Ir a Cuentas',     route: 'bills' },
+  { cmd: '/promos',     label: 'Ir a Promociones', route: 'promos' },
+  { cmd: '/empleado',   label: 'Ir a Empleado',    route: 'payroll' },
+  { cmd: '/vuelos',     label: 'Ir a Vuelos',      route: 'flights' },
+  { cmd: '/btc',        label: 'Ir a BTC Alerts',  route: 'btcAlerts' },
+  { cmd: '/ajustes',    label: 'Ir a Ajustes',     route: 'settings' },
 ];
 
 let backdrop, input, hints, activeIdx = 0, currentList = [];
@@ -84,7 +37,7 @@ const buildList = (q) => {
   const ql = q.toLowerCase();
   if (!q) {
     return [
-      { kind: 'hint', label: 'Escribí para buscar tareas y notas, o usá /comando.', cmd: '?', dim: true },
+      { kind: 'hint', label: 'Escribí para agregar un pendiente o buscar en tus notas, o usá /comando.', cmd: '?', dim: true },
       ...COMMANDS.slice(0, 6),
     ];
   }
@@ -93,22 +46,11 @@ const buildList = (q) => {
   }
 
   const list = [];
-  // Always offer to create a task with the typed text — and parse smart tokens.
-  const parsed = parseQuickCapture(q);
-  const hint = parsed.recognized.length ? ' · ' + parsed.recognized.join(' · ') : '';
-  list.push({
-    kind: 'create-task',
-    label: `Crear: ${parsed.text || q}${hint}`,
-    cmd: '+',
-    _parsed: parsed,
-  });
-
-  // Tasks (open)
-  const tasks = state.tasks
-    .filter(t => (t.text || '').toLowerCase().includes(ql))
+  list.push({ kind: 'create', label: `Agregar a Pendientes: ${q}`, cmd: '+' });
+  list.push(...openTodos()
+    .filter(t => t.text.toLowerCase().includes(ql))
     .slice(0, 5)
-    .map(t => ({ kind: 'open-task', label: t.text, cmd: t.state, taskId: t.id }));
-  list.push(...tasks);
+    .map(t => ({ kind: 'todo', label: t.text, cmd: t.catName || 'pendiente', route: 'todos' })));
 
   // Notas de Obsidian (vault en vivo o copia de la nube)
   if (searchQuery === ql) {
@@ -169,20 +111,10 @@ const execute = () => {
   if (!item && !q) return close();
 
   if (item?.route) { router.go(item.route); return close(); }
-  if (item?.action === 'new-task') { close(); openTaskModal({ state: 'inbox' }); return; }
-  if (item?.kind === 'open-task') { close(); openTaskModal({ id: item.taskId }); return; }
   if (item?.kind === 'open-note') { router.go(`obsidian/nota/${item.path}`); return close(); }
-  if (q && (item?.kind === 'create-task' || !item)) {
-    const p = item?._parsed || parseQuickCapture(q);
-    addTask({
-      text: p.text || q,
-      state: p.due === todayKey() ? 'doing' : 'inbox',
-      priority: p.priority || 'med',
-      due: p.due || null,
-      pomodoros: p.pomodoros || 0,
-    });
-    toast(`Tarea agregada${p.recognized.length ? ' (' + p.recognized.join(', ') + ')' : ''}`, 'success');
-    return close();
+  if (q && (item?.kind === 'create' || !item)) {
+    addTodo(q);
+    toast('Agregado a Pendientes', 'success', { actionLabel: 'Ver', onAction: () => router.go('todos') });
   }
   close();
 };
