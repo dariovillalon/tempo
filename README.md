@@ -34,7 +34,7 @@ Abrí `http://localhost:7777`.
 
 1. Entrá a "Ajustes".
 2. En "Obsidian", click en "Conectar".
-3. Tempo busca vaults en lugares conocidos (`~/Documents`, `~/Obsidian`, iCloud, etc.). Elegí uno o pegá la ruta a mano.
+3. Tempo sugiere los vaults que abriste en Obsidian. Elegí uno o pegá la ruta a mano.
 4. Listo: las notas están en la pestaña Obsidian.
 
 ## ¿Dónde se guardan los datos?

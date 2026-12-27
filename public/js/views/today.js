@@ -96,7 +96,7 @@ const buildHoyTambien = () => {
     const nm = `<b>${escapeHtml(i.name || '(sin nombre)')}</b>`;
     if (i.overdue) {
       const hace = -i.days;
-      return `<div class="nx-row"><span class="nx-ico">⚠️</span><div>${nm} <span style="color:var(--red)">vencida ${hace === 1 ? 'ayer' : `hace ${hace} días`}</span></div></div>`;
+      return `<div class="nx-row"><span class="nx-ico">⚠️</span><div>${nm} <span style="color:var(--red-text)">vencida ${hace === 1 ? 'ayer' : `hace ${hace} días`}</span></div></div>`;
     }
     const when = i.days === 0 ? 'vence hoy' : i.days === 1 ? 'vence mañana' : `vence en ${i.days} días`;
     return `<div class="nx-row"><span class="nx-ico">💡</span><div>${nm} ${when}</div></div>`;
@@ -296,7 +296,7 @@ export const renderToday = (root) => {
       <aside class="col gap-14">
         ${overdueTasks > 0 ? `
           <div class="card" style="border-color:var(--red);background:var(--red-soft)">
-            <div class="card-title" style="color:var(--red)">⚠️ ${overdueTasks} tarea${overdueTasks === 1 ? '' : 's'} vencida${overdueTasks === 1 ? '' : 's'}</div>
+            <div class="card-title" style="color:var(--red-text)">⚠️ ${overdueTasks} tarea${overdueTasks === 1 ? '' : 's'} vencida${overdueTasks === 1 ? '' : 's'}</div>
             <div class="card-sub" style="margin-top:6px">Revisá el board para reorganizar.</div>
             <button class="btn btn-sm btn-ghost" id="goto-board" style="margin-top:8px">Ir al Board →</button>
           </div>
@@ -451,8 +451,8 @@ const renderTaskRow = (t) => {
       <div class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
       <div class="text">${escapeHtml(t.text)}</div>
       <div class="meta">
-        ${t.priority === 'high' ? '<span class="pill" style="background:var(--red-soft);color:var(--red)">alta</span>' : ''}
-        ${isOverdue ? `<span class="pill" style="background:var(--red-soft);color:var(--red)">vencida</span>` : ''}
+        ${t.priority === 'high' ? '<span class="pill" style="background:var(--red-soft);color:var(--red-text)">alta</span>' : ''}
+        ${isOverdue ? `<span class="pill" style="background:var(--red-soft);color:var(--red-text)">vencida</span>` : ''}
         ${t.pomodoros ? `<span class="pill" style="font-family:var(--font-mono)">${t.pomodorosDone || 0}/${t.pomodoros}🍅</span>` : ''}
       </div>
     </div>

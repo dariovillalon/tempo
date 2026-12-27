@@ -10,6 +10,7 @@ import { resetObsidianCache } from '../views/obsidian.js';
 
 let manualPath = '';
 let suggestions = [];
+let searching = false;
 let chosenPath = '';
 
 const renderBody = () => {
@@ -23,10 +24,6 @@ const renderBody = () => {
       <div class="vault-current">
         <div class="label">Actualmente conectado</div>
         <div class="path">${escapeHtml(v.path)}</div>
-        <div class="stats">
-          <div><strong>${v.notes ?? 0}</strong> notas</div>
-          <div><strong>${v.files ?? 0}</strong> adjuntos</div>
-        </div>
       </div>
     `;
   }
@@ -34,7 +31,7 @@ const renderBody = () => {
   html += `<div class="field"><label>Sugerencias</label></div>`;
 
   if (suggestions.length === 0) {
-    html += `<div class="empty" style="padding:14px">Buscando carpetas de Obsidian...</div>`;
+    html += `<div class="empty" style="padding:14px">${searching ? 'Buscando carpetas de Obsidian…' : 'No encontré ninguna. Pegá la ruta abajo.'}</div>`;
   } else {
     html += `<div class="vault-suggestions">`;
     for (const s of suggestions) {
@@ -87,16 +84,18 @@ export const openVaultModal = async () => {
   manualPath = '';
   chosenPath = state.vault?.path || '';
   suggestions = [];
+  searching = true;
   openModal('modal-vault');
   renderBody();
   try {
     const res = await api.suggestVaults();
     suggestions = res.suggestions || [];
-    if (!chosenPath && suggestions[0]) chosenPath = suggestions[0].path;
-    renderBody();
+    if (!chosenPath && !manualPath && suggestions[0]) chosenPath = suggestions[0].path;
   } catch (e) {
     toast('No pude buscar vaults: ' + e.message, 'error');
   }
+  searching = false;
+  renderBody();
 };
 
 export const initVaultModal = () => {

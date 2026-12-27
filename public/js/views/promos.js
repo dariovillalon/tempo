@@ -174,7 +174,7 @@ export const renderPromos = (root) => {
         </div>`;
       })()}
       ${last ? `<div class="muted text-xs">Último uso: ${escapeHtml(last)}${used ? ` · <a data-pundo="${p.id}" class="promo-undo">deshacer</a>` : ''}</div>` : ''}
-      ${exp ? `<div class="muted text-xs" style="color:var(--red)">Venció el ${escapeHtml(p.validUntil)}</div>` : ''}
+      ${exp ? `<div class="muted text-xs" style="color:var(--red-text)">Venció el ${escapeHtml(p.validUntil)}</div>` : ''}
       <textarea class="textarea" data-pid="${p.id}" data-f="notes" rows="1" placeholder="Notas (condiciones, tope de reintegro…)">${escapeHtml(p.notes || '')}</textarea>
     </div>`;
   };

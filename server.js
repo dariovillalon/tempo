@@ -321,46 +321,37 @@ function stringifyFrontmatter(meta, body = '') {
 }
 
 // Try to detect common Obsidian vault locations on the filesystem.
+// Obsidian anota en su config los vaults que abrió: es la fuente buena y es inmediata.
+async function registeredVaults(home) {
+  const file = {
+    darwin: path.join(home, 'Library', 'Application Support', 'obsidian', 'obsidian.json'),
+    win32: path.join(home, 'AppData', 'Roaming', 'obsidian', 'obsidian.json'),
+  }[process.platform] || path.join(home, '.config', 'obsidian', 'obsidian.json');
+  try {
+    const { vaults = {} } = JSON.parse(await fs.readFile(file, 'utf-8'));
+    return Object.values(vaults).map(v => v.path).filter(p => p && existsSync(p));
+  } catch { return []; } // sin Obsidian instalado no hay registro
+}
+
+// Además del registro, mira las carpetas sueltas del home. Las protegidas de macOS quedan afuera:
+// leerlas abre un cartel de permiso y la lectura no vuelve hasta que alguien lo contesta.
+const PROTECTED_DIRS = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures']);
 async function suggestVaults() {
   const home = os.homedir();
-  const roots = [
-    home,
-    path.join(home, 'Documents'),
-    path.join(home, 'Documents', 'Obsidian'),
-    path.join(home, 'Obsidian'),
-    path.join(home, 'iCloud Drive'),
-    path.join(home, 'Library', 'Mobile Documents', 'iCloud~md~obsidian', 'Documents'),
-    path.join(home, 'Library', 'CloudStorage'),
-  ];
-  const found = [];
-  const seen = new Set();
-
-  async function check(p, depth = 0) {
-    if (depth > 3 || seen.has(p)) return;
-    seen.add(p);
-    try {
-      const stat = await fs.stat(p);
-      if (!stat.isDirectory()) return;
-      const items = await fs.readdir(p, { withFileTypes: true });
-      // If this folder has .obsidian, it's a vault
-      if (items.some(i => i.name === '.obsidian' && i.isDirectory())) {
-        found.push(p);
-        return;
-      }
-      // Otherwise, recurse a bit into non-hidden subdirs
-      for (const item of items) {
-        if (item.isDirectory() && !item.name.startsWith('.') && !item.name.startsWith('Library')) {
-          if (depth < 3) await check(path.join(p, item.name), depth + 1);
-        }
-      }
-    } catch {}
+  const found = await registeredVaults(home);
+  const items = await fs.readdir(home, { withFileTypes: true });
+  for (const i of items) {
+    if (!i.isDirectory() || i.name.startsWith('.') || PROTECTED_DIRS.has(i.name)) continue;
+    const dir = path.join(home, i.name);
+    if (existsSync(path.join(dir, '.obsidian'))) found.push(dir);
   }
-
-  for (const r of roots) {
-    await check(r);
+  // Un vault y un symlink al mismo vault son uno solo
+  const byReal = new Map();
+  for (const p of found) {
+    const real = await fs.realpath(p).catch(() => p);
+    if (!byReal.has(real) || p.length < byReal.get(real).length) byReal.set(real, p); // la ruta corta se reconoce mejor
   }
-  // Dedupe
-  return [...new Set(found)];
+  return [...byReal.values()];
 }
 
 // ============================================================

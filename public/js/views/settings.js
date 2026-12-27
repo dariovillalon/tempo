@@ -343,7 +343,7 @@ export const renderSettings = (root) => {
   };
 
   const refreshStatus = async () => {
-    if (!urls.length) { calStatus.textContent = 'Sin calendarios.'; return; }
+    if (!urls.length) { calStatus.textContent = ''; return; }
     try {
       const from = new Date(); from.setHours(0,0,0,0);
       const to = new Date(from.getTime() + 7 * 86400000);
@@ -364,7 +364,7 @@ export const renderSettings = (root) => {
     isLoaded = true;
     addBtn.disabled = false;
     newInput.disabled = false;
-    listEl.innerHTML = `<div class="muted text-sm" style="color:var(--red);padding:8px 0">Error: ${escapeHtml(e.message)}</div>`;
+    listEl.innerHTML = `<div class="muted text-sm" style="color:var(--red-text);padding:8px 0">Error: ${escapeHtml(e.message)}</div>`;
   });
 
   addBtn.addEventListener('click', async () => {

@@ -79,7 +79,7 @@ export const renderDashboard = (root) => {
       <h2>Dashboard</h2>
       <div class="view-h-actions">
         <button class="btn btn-ghost" id="dash-weekly-review" title="Cerrar la semana — guarda la review en Tempo">📝 Cerrar semana</button>
-        ${weekClosed ? '<span class="muted text-xs" style="align-self:center;white-space:nowrap;color:var(--green)">✓ semana cerrada</span>' : ''}
+        ${weekClosed ? '<span class="muted text-xs" style="align-self:center;white-space:nowrap;color:var(--green-text)">✓ semana cerrada</span>' : ''}
       </div>
     </div>
 
@@ -257,6 +257,6 @@ const loadUpcomingMeetings = async (root) => {
     `;
   } catch (e) {
     const body = root.querySelector('#upcoming-meetings-body');
-    if (body) body.innerHTML = `<div class="muted text-sm" style="padding:8px;color:var(--red)">Error: ${escapeHtml(e.message)}</div>`;
+    if (body) body.innerHTML = `<div class="muted text-sm" style="padding:8px;color:var(--red-text)">Error: ${escapeHtml(e.message)}</div>`;
   }
 };
