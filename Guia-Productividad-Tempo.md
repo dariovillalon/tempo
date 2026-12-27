@@ -1,6 +1,6 @@
 # Guía de bloques de tiempo + salud para Dario
 
-> Una forma práctica de organizar tus días entre múltiples trabajos (Precocity, Betwarrior, Ewents, harbormind…) maximizando foco y energía, y usando tempo como cockpit central.
+> Una forma práctica de organizar tus días entre múltiples trabajos maximizando foco y energía, y usando tempo como cockpit central.
 > Pensada para combinar bloques sin caer en multitasking, e integrar hábitos de salud que sostienen la productividad en vez de competir con ella.
 
 ---
@@ -20,7 +20,7 @@ El cerebro cicla en ondas de energía de 90–120 min. Empujar más allá sin de
 Regla de *Four Thousand Weeks*: no permitas más de 3 ítems "en curso" a la vez. Nada nuevo entra hasta que uno se termina y libera un slot. Con muchos proyectos esto es lo que evita que tengas 15 cosas al 60% y nada cerrado.
 
 **5. Agrupá lo similar (batching) y separá los trabajos por bloques del día.**
-En vez de intercalar Precocity / Betwarrior / Ewents minuto a minuto, asigná **franjas del día a cada empresa** (day-parting). Y juntá todo lo superficial parecido (todos los mails, todos los Slack, todos los PRs) en uno o dos bloques, en vez de espolvorearlo.
+En vez de intercalar empresas minuto a minuto, asigná **franjas del día a cada empresa** (day-parting). Y juntá todo lo superficial parecido (todos los mails, todos los Slack, todos los PRs) en uno o dos bloques, en vez de espolvorearlo.
 
 **6. El cuerpo es el motor del foco — no es tiempo "perdido".**
 Luz matinal, desayuno con proteína, movimiento cada 30 min, una pausa de descanso profundo (NSDR) y dormir bien no son lujos: son lo que hace posible que tus 3–4 horas de foco existan. Saltearlos te cuesta horas de foco después.
