@@ -42,6 +42,16 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
   redibuja con cada `mutate`. El HTML crudo de las notas se escapa; no usar `window.marked.parse` directo.
 - **Guardar:** solo en la Mac, con `baseMtime` (409 si Obsidian tocó la nota después).
 
+## Tenis
+
+- `views/tennis.js` (pantalla y reloj), `js/tennis/rig.js` (esqueleto 3D, sin DOM), `figure.js` (canvas) y un archivo de
+  datos por golpe (`drive.js`). Está en `STATELESS`: redibujar cortaría el video. No guarda nada en el estado.
+- **Un solo reloj:** `t` = segundos del video en cámara lenta. Al cambiar el video de un golpe hay que recalibrar sus cuadros.
+- **Los errores** son parches sobre los cuadros buenos (`withError`), no otra animación. `node --test test/*.mjs` revisa que
+  el cuerpo sea posible y que cada error se note.
+- **Golpe nuevo:** archivo como `drive.js`, sumarlo a `STROKES` y sacarlo de `SOON`. Cada indicación lleva fuente. Los videos se
+  embeben de YouTube (verificar que permitan embeber); no copiar videos ni imágenes al repo, que es público.
+
 ## Secciones que se sacaron (dic-2026)
 
 - Proyectos, Board, Agenda, Dashboard, Pizarra y Mi tiempo. Sus datos (`projects`, `tasks`, `blocks`,

@@ -1939,3 +1939,83 @@ body.todo-dragging, body.todo-dragging * { user-select: none; -webkit-user-selec
   .ob-graph-bar .ob-chips { flex: 1 0 100%; }
   .ob-board { grid-auto-flow: row; grid-auto-columns: auto; }
 }
+
+/* ---- Tenis: el golpe fase por fase ---- */
+.tn { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: "golpes golpes" "video figuras" "barra barra" "ficha ficha"; max-width: 1240px; --tn-ok: #6ec18a; --tn-bad: #ff6b5e; }
+.tn-strokes { grid-area: golpes; display: flex; flex-wrap: wrap; gap: 8px; }
+.tn-video { grid-area: video; display: flex; flex-direction: column; gap: 10px; }
+.tn-compare { grid-area: figuras; display: flex; flex-direction: column; gap: 10px; }
+.tn-bar { grid-area: barra; }
+.tn-sheet { grid-area: ficha; }
+
+.tn-chip { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-2); font-size: 13px; font-weight: 500; }
+.tn-chip:not(:disabled):hover { background: var(--hover); color: var(--text); }
+.tn-chip.on { background: var(--accent); border-color: var(--accent); color: #1a1408; }
+.tn-chip:disabled { color: var(--text-4); cursor: default; }
+
+.tn-tabs, .tn-seg { display: inline-flex; align-self: flex-start; padding: 3px; gap: 2px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.tn-tab, .tn-seg button { padding: 5px 11px; border-radius: 4px; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.tn-tab:hover, .tn-seg button:hover { color: var(--text); }
+.tn-tab.on, .tn-seg button.on { background: var(--surface-4); color: var(--text); }
+.tn-tab[hidden] { display: none; }
+
+.tn-screen { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); overflow: hidden; background: #000; }
+.tn-screen iframe, .tn-player { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.tn-fail { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; background: var(--surface-2); color: var(--text-2); font-size: 13px; }
+.tn-fail[hidden] { display: none; }
+.tn-credit { font-size: 12px; color: var(--text-3); }
+
+.tn-phases { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.tn-phase { padding: 6px 0; text-align: center; font-size: 12.5px; font-weight: 500; color: var(--text-3); border-radius: var(--radius-sm); }
+.tn-phase:hover { color: var(--text); }
+.tn-phase.on { color: var(--accent-text); font-weight: 600; }
+.tn-fill { display: block; height: 7px; margin-bottom: 7px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.tn-fill i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+.tn-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.tn-ctl { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-2); color: var(--text); }
+.tn-ctl:hover { background: var(--surface-3); }
+.tn-ctl svg { width: 18px; height: 18px; }
+.tn-play { background: var(--accent); color: #1a1408; }
+.tn-play:hover { background: var(--accent-2); }
+.tn-rate { min-width: 56px; margin-left: auto; font-variant-numeric: tabular-nums; }
+
+.tn-figs { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: 250px; cursor: grab; }
+.tn-figs:active { cursor: grabbing; }
+.tn-fig { position: relative; margin: 0; border-radius: var(--radius-sm); overflow: hidden; border: 2px solid var(--tn-ok); background: #16191f; }
+.tn-fig.bad { border-color: var(--tn-bad); }
+.tn-fig canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+.tn-fig figcaption { position: absolute; left: 0; top: 0; max-width: 100%; padding: 4px 10px; border-bottom-right-radius: var(--radius-sm); background: var(--tn-ok); color: #0d1f13; font-size: 12px; font-weight: 600; line-height: 1.3; pointer-events: none; }
+.tn-fig.bad figcaption { background: var(--tn-bad); color: #2b0906; }
+
+.tn-step { font-size: 12px; color: var(--text-3); }
+.tn-sheet h2 { margin: 2px 0 14px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.tn-cols { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 22px; }
+.tn-col h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.tn-col.ok h3 { color: var(--green-text); }
+.tn-col.bad h3 { color: var(--red-text); }
+.tn-col.fix h3 { color: var(--accent-text); }
+.tn-col p, .tn-col ul { margin: 0; font-size: 14px; color: var(--text-2); }
+.tn-col ul { padding-left: 18px; }
+.tn-col li + li { margin-top: 5px; }
+.tn-col strong { color: var(--text); font-weight: 600; }
+.tn-src { margin-top: 16px; font-size: 12px; color: var(--text-3); }
+
+@media (max-width: 1000px) {
+  .tn { grid-template-columns: minmax(0, 1fr); grid-template-areas: "golpes" "video" "barra" "figuras" "ficha"; }
+}
+@media (max-width: 600px) {
+  /* Los controles quedan fijos abajo, como un reproductor: en grid, sticky no sale de su celda */
+  .tn { display: flex; flex-direction: column; gap: 10px; }
+  .tn-bar { order: 1; position: sticky; bottom: -10px; z-index: 5; box-shadow: var(--shadow); }
+  .tn .card { padding: 12px; }
+  .tn-strokes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -13px; padding-right: 13px; }
+  .tn-chip { flex: none; padding: 9px 14px; }
+  .tn-tab, .tn-seg button { padding: 11px 13px; }
+  .tn-phases { gap: 4px; }
+  .tn-phase { padding: 8px 0; font-size: 11.5px; }
+  .tn-ctl { width: 44px; height: 44px; }
+  .tn-controls { flex-wrap: nowrap; margin-top: 4px; }
+  .tn-figs { grid-template-columns: 1fr; grid-auto-rows: 215px; }
+  .tn-cols { grid-template-columns: 1fr; gap: 16px; }
+}

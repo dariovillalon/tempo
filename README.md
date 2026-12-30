@@ -12,6 +12,7 @@ Tu dashboard local-first para organizar el día, llevar pendientes, fitness y cu
 - **Pizarra** — múltiples pizarras con post-its arrastrables, 6 colores, edición inline. Doble-click para crear, click derecho para cambiar color.
 - **Pomodoro** — timer circular con presets (foco/break/largo), historial visual de los últimos 7 días, asociar el foco a un pendiente, modo pantalla completa, notificaciones.
 - **Obsidian** — lector del vault: notas con búsqueda, últimos cambios, grafo de links y tablero de tickets. Editable cuando corre en la máquina del vault; en la nube, copia de solo lectura.
+- **Tenis** — el golpe fase por fase: video real en cámara lenta y, al lado, una figura que lo hace bien y otra con el error típico. Por ahora, el drive.
 - **Fitness, Cuentas, Promociones, Empleado, Vuelos, BTC Alerts** — el resto de las secciones, en el menú.
 - **Ajustes** — nombre, tema (oscuro/claro), parámetros de pomodoro, conectar/desconectar vault, calendarios de Google, exportar/importar JSON con todo el estado y notas.
 - **Captura rápida (⌘K)** — palette tipo Linear: tipeá un pendiente para agregarlo, buscá en tus notas o usá `/hoy`, `/fitness`, `/cuentas`, etc.
@@ -56,7 +57,7 @@ Estos archivos están en `.gitignore` por defecto. Tu data nunca se sube a ning�
 |-------|--------|
 | `⌘K` / `Ctrl+K` | Búsqueda global (pendientes, notas, comandos) |
 | `/` | Captura rápida |
-| `g` + `h/l/p/o/f/c/v/s` | Navegar entre vistas (Hoy, Pendientes, Pomodoro, Obsidian, Fitness, Cuentas, Vuelos, Ajustes) |
+| `g` + `h/l/p/o/f/e/c/v/s` | Navegar entre vistas (Hoy, Pendientes, Pomodoro, Obsidian, Fitness, Tenis, Cuentas, Vuelos, Ajustes) |
 | `n` | Nuevo pendiente |
 | `?` | Cheatsheet de atajos |
 | `Esc` | Cerrar modal |
@@ -103,6 +104,7 @@ tempo/
 │       ├── icons.js
 │       ├── obsidian/    # Markdown de Obsidian y grafo
 │       ├── components/  # Modales, toast, quick capture
+│       ├── tennis/      # figura 3D (rig, dibujo) y datos de cada golpe
 │       └── views/       # today, todos, pomodoro, obsidian, fitness, bills, flights…
 └── data/                # Tu data (no se commitea)
 ```

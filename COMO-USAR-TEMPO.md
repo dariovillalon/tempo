@@ -41,6 +41,13 @@
 - **Reportes** — peso/grasa/músculo, calorías/proteína, adherencia %, balance energético y composición corporal.
 - **Perfil** — tus datos y objetivos.
 
+## Tenis
+- Tocá una **fase** (Espera, Giro, Carga, Caída, Impacto, Final) y el video y las dos figuras van a ese momento.
+- **▶** corre el golpe entero; **Repetir fase** se queda en una; el botón **1×** cambia la velocidad.
+- **Golpe real** es un profesional en cámara lenta; **La clase** y **El error** van al minuto justo donde un entrenador lo explica.
+- **Costado / Atrás / Arriba** cambia el ángulo; también podés arrastrar la figura para girarla.
+- Es técnica general de entrenadores (las fuentes están abajo de cada fase), no un análisis de tu golpe.
+
 ## Obsidian
 
 - **Notas** — carpetas, buscador (no distingue tildes), índice de la nota y quién la enlaza.

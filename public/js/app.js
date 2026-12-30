@@ -13,9 +13,9 @@ import { startGlobalTicker } from './views/pomodoro.js';
 import { toast } from './components/toast.js';
 import { applyTheme } from './theme.js';
 
-// Vistas que no se redibujan cuando cambia el estado: el pomodoro lleva su propio reloj
-// y Obsidian no depende del estado (redibujar perdería el scroll de la nota y el grafo).
-const STATELESS = new Set(['pomodoro', 'obsidian']);
+// Vistas que no se redibujan cuando cambia el estado: el pomodoro lleva su propio reloj;
+// Obsidian y Tenis no dependen del estado (redibujar perdería el scroll de la nota o cortaría el video).
+const STATELESS = new Set(['pomodoro', 'obsidian', 'tennis']);
 
 const wireSidebar = () => {
   document.querySelectorAll('.nav-btn[data-route]').forEach(btn => {
@@ -121,7 +121,7 @@ const main = async () => {
   let gTimer = null;
   const G_MAP = {
     t: 'today', h: 'today', l: 'todos', p: 'pomodoro', o: 'obsidian', n: 'obsidian',
-    f: 'fitness', c: 'bills', v: 'flights', s: 'settings',
+    f: 'fitness', e: 'tennis', c: 'bills', v: 'flights', s: 'settings',
   };
   document.addEventListener('keydown', (e) => {
     if (isTyping()) return;
@@ -147,7 +147,7 @@ const main = async () => {
     }
     if (e.key === '?') {
       e.preventDefault();
-      toast('g y después: h Hoy, l Pendientes, p Pomodoro, o Obsidian, f Fitness, c Cuentas, v Vuelos · n nuevo pendiente · ⌘K búsqueda', 'info');
+      toast('g y después: h Hoy, l Pendientes, p Pomodoro, o Obsidian, f Fitness, e Tenis, c Cuentas, v Vuelos · n nuevo pendiente · ⌘K búsqueda', 'info');
     }
   });
 

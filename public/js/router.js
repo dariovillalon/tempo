@@ -5,6 +5,7 @@ import { renderPomodoro }   from './views/pomodoro.js';
 import { renderObsidian }   from './views/obsidian.js';
 import { renderBtcAlerts }  from './views/btcAlerts.js';
 import { renderFitness }    from './views/fitness.js';
+import { renderTennis }     from './views/tennis.js';
 import { renderBills }      from './views/bills.js';
 import { renderPromos }     from './views/promos.js';
 import { renderFlights }    from './views/flights.js';
@@ -22,6 +23,7 @@ const TITLES = {
   obsidian: 'Obsidian',
   btcAlerts: 'BTC Alerts',
   fitness: 'Fitness',
+  tennis: 'Tenis',
   bills: 'Cuentas',
   promos: 'Promociones',
   flights: 'Vuelos',
@@ -57,6 +59,7 @@ const renderView = (route) => {
     case 'obsidian':   renderObsidian(root, arg); break;
     case 'btcAlerts':  renderBtcAlerts(root); break;
     case 'fitness':    renderFitness(root); break;
+    case 'tennis':     renderTennis(root); break;
     case 'bills':      renderBills(root); break;
     case 'promos':     renderPromos(root); break;
     case 'flights':    renderFlights(root); break;
