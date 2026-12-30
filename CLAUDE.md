@@ -45,11 +45,15 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
 ## Tenis
 
 - `views/tennis.js` (pantalla y reloj), `js/tennis/rig.js` (esqueleto 3D, sin DOM), `figure.js` (canvas) y un archivo de
-  datos por golpe (`drive.js`). Está en `STATELESS`: redibujar cortaría el video. No guarda nada en el estado.
+  datos por golpe (`drive.js`, `reves1.js`, `reves2.js`, `saque.js`, `smash.js`, `volea.js`).
+  Está en `STATELESS`: redibujar cortaría el video. No guarda nada en el estado.
 - **Un solo reloj:** `t` = segundos del video en cámara lenta. Al cambiar el video de un golpe hay que recalibrar sus cuadros.
 - **Los errores** son parches sobre los cuadros buenos (`withError`), no otra animación. `node --test test/*.mjs` revisa que
   el cuerpo sea posible y que cada error se note.
-- **Golpe nuevo:** archivo como `drive.js`, sumarlo a `STROKES` y sacarlo de `SOON`. Cada indicación lleva fuente. Los videos se
+- **Lo que cambia por golpe** va en su archivo: `start`/`end`/`contact`, `line` (`null` = sin línea de fondo), `frame` (encuadre),
+  `views` (ángulos propios) y `ball` (`in` si viene del rival, `toss` si la lanza el jugador). En las poses, `tilt`, `gaze` y
+  `holdAt` son opcionales, pero si una va en un cuadro tiene que estar en el primero.
+- **Golpe nuevo:** archivo como `drive.js`, sumarlo a `STROKES` en la vista y en `test/tennis.test.mjs`. Cada indicación lleva fuente. Los videos se
   embeben de YouTube (verificar que permitan embeber); no copiar videos ni imágenes al repo, que es público.
 
 ## Secciones que se sacaron (dic-2026)

@@ -45,9 +45,10 @@ const frames = [
 export const drive = {
   id: 'drive',
   name: 'Drive',
-  duration: 16,
+  start: 0,
+  end: 16,
   contact: 11.25,
-  ball: { vx: 3.4, vy: 0.5 },
+  ball: { in: [3.4, -0.12, 0], out: [5.1, 0.5, -0.2] },
   video: { id: 'QAcBgVZheDo', name: 'Find Your Game', who: 'Grigor Dimitrov' },
   frames,
   phases: [

@@ -42,10 +42,11 @@
 - **Perfil** — tus datos y objetivos.
 
 ## Tenis
-- Tocá una **fase** (Espera, Giro, Carga, Caída, Impacto, Final) y el video y las dos figuras van a ese momento.
+- Elegí el **golpe** arriba: Drive, Revés a una mano, Revés a dos manos, Saque, Smash o Volea. En el celular la fila se desliza.
+- Tocá una **fase** (por ejemplo Giro, Caída o Impacto) y el video y las dos figuras van a ese momento.
 - **▶** corre el golpe entero; **Repetir fase** se queda en una; el botón **1×** cambia la velocidad.
 - **Golpe real** es un profesional en cámara lenta; **La clase** y **El error** van al minuto justo donde un entrenador lo explica.
-- **Costado / Atrás / Arriba** cambia el ángulo; también podés arrastrar la figura para girarla.
+- **Costado / Atrás / Frente / Arriba** cambia el ángulo; también podés arrastrar la figura para girarla.
 - Es técnica general de entrenadores (las fuentes están abajo de cada fase), no un análisis de tu golpe.
 
 ## Obsidian
