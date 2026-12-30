@@ -3,6 +3,11 @@
 //
 // Ejes del mundo (metros): x hacia la red, y hacia arriba, z hacia la derecha del jugador.
 // Las manos y la dirección de la raqueta se cargan en el marco de los hombros: [adelante, arriba, derecha].
+//
+// Opcionales (van en el primer cuadro del golpe que los usa):
+//   tilt    grados que sube el hombro derecho sobre el izquierdo (saque y smash)
+//   gaze    grados que levanta la vista
+//   holdAt  a qué distancia de la mano derecha agarra la izquierda cuando hold = 1
 
 export const SIZE = {
   hip: 0.115, shoulder: 0.195, trunk: 0.5, neck: 0.25,
@@ -18,6 +23,7 @@ export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * 
 export const len = (a) => Math.hypot(a[0], a[1], a[2]);
 export const norm = (a) => { const l = len(a) || 1; return mul(a, 1 / l); };
 const rad = (d) => d * Math.PI / 180;
+const THROAT = 0.27; // de la mano derecha al corazón de la raqueta
 
 // ----- Interpolación -----
 // PCHIP: pasa por todos los cuadros sin pasarse de largo (un pie no se hunde en el piso).
@@ -95,18 +101,22 @@ const foot = ([x, z, yaw, lift, up]) => {
 
 export const solve = (p) => {
   const S = SIZE;
+  const { tilt = 0, gaze = 0, holdAt = THROAT } = p;
   const hipB = frameOf(p.hipYaw), shB = frameOf(p.shYaw);
   const pelvis = p.pelvis;
   const up = norm([p.lean[0], 1, p.lean[1]]);
   const chest = add(pelvis, mul(up, S.trunk));
+  const line = add(mul(shB.r, Math.cos(rad(tilt))), [0, Math.sin(rad(tilt)), 0]);
   const j = {
     pelvis, chest,
     hipR: add(pelvis, mul(hipB.r, S.hip)), hipL: add(pelvis, mul(hipB.r, -S.hip)),
-    shR: add(chest, mul(shB.r, S.shoulder)), shL: add(chest, mul(shB.r, -S.shoulder)),
+    shR: add(chest, mul(line, S.shoulder)), shL: add(chest, mul(line, -S.shoulder)),
   };
-  const look = frameOf(p.look).f;
+  const ahead = frameOf(p.look).f, g = rad(gaze);
+  const look = add(mul(ahead, Math.cos(g)), [0, Math.sin(g), 0]);
   j.head = add(add(chest, mul(up, S.neck)), mul(look, 0.03));
   j.face = look;
+  j.crown = add(mul(ahead, -Math.sin(g)), [0, Math.cos(g), 0]);
 
   for (const [side, f] of [['R', p.footR], ['L', p.footL]]) {
     const ft = foot(f);
@@ -124,11 +134,11 @@ export const solve = (p) => {
 
   const axis = norm(toWorld(shB, p.racket));
   const face = norm(sub(p.face, mul(axis, dot(p.face, axis))));
-  j.racket = { axis, face, wide: cross(axis, face), throat: add(j.handR, mul(axis, 0.27)), center: add(j.handR, mul(axis, S.racketHead)) };
+  j.racket = { axis, face, wide: cross(axis, face), throat: add(j.handR, mul(axis, THROAT)), center: add(j.handR, mul(axis, S.racketHead)) };
 
-  // `hold` = 1: la otra mano acompaña la raqueta por el corazón; 0: va por su cuenta.
+  // `hold` = 1: la otra mano va en la raqueta (en el corazón, o en el mango si lo dice holdAt); 0: va por su cuenta.
   const free = add(chest, toWorld(shB, p.handL));
-  const target = add(mul(j.racket.throat, p.hold), mul(free, 1 - p.hold));
+  const target = add(mul(add(j.handR, mul(axis, holdAt)), p.hold), mul(free, 1 - p.hold));
   const a = joint(j.shL, target, S.upperArm, S.foreArm, toWorld(shB, p.poleL));
   j.elbowL = a.mid; j.handL = a.end;
   return j;

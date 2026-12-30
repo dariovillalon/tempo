@@ -1949,9 +1949,8 @@ body.todo-dragging, body.todo-dragging * { user-select: none; -webkit-user-selec
 .tn-sheet { grid-area: ficha; }
 
 .tn-chip { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border-2); background: var(--surface-1); color: var(--text-2); font-size: 13px; font-weight: 500; }
-.tn-chip:not(:disabled):hover { background: var(--hover); color: var(--text); }
+.tn-chip:not(.on):hover { background: var(--hover); color: var(--text); }
 .tn-chip.on { background: var(--accent); border-color: var(--accent); color: #1a1408; }
-.tn-chip:disabled { color: var(--text-4); cursor: default; }
 
 .tn-tabs, .tn-seg { display: inline-flex; align-self: flex-start; padding: 3px; gap: 2px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .tn-tab, .tn-seg button { padding: 5px 11px; border-radius: 4px; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
@@ -1981,6 +1980,7 @@ body.todo-dragging, body.todo-dragging * { user-select: none; -webkit-user-selec
 .tn-rate { min-width: 56px; margin-left: auto; font-variant-numeric: tabular-nums; }
 
 .tn-figs { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: 250px; cursor: grab; }
+.tn-figs.tall { min-height: 360px; } /* saque y smash: la raqueta pasa bien por encima de la cabeza */
 .tn-figs:active { cursor: grabbing; }
 .tn-fig { position: relative; margin: 0; border-radius: var(--radius-sm); overflow: hidden; border: 2px solid var(--tn-ok); background: #16191f; }
 .tn-fig.bad { border-color: var(--tn-bad); }
@@ -2017,5 +2017,6 @@ body.todo-dragging, body.todo-dragging * { user-select: none; -webkit-user-selec
   .tn-ctl { width: 44px; height: 44px; }
   .tn-controls { flex-wrap: nowrap; margin-top: 4px; }
   .tn-figs { grid-template-columns: 1fr; grid-auto-rows: 215px; }
+  .tn-figs.tall { grid-auto-rows: 270px; }
   .tn-cols { grid-template-columns: 1fr; gap: 16px; }
 }

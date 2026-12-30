@@ -6,11 +6,14 @@ const GOOD = '#d6f34a';
 const BAD = '#ff6b5e';
 const BODY = { skin: '#d9a07c', shirt: '#5b6675', shorts: '#2f3743', shoe: '#e9ecf1', hair: '#33251d', racket: '#eef1f5' };
 
-export const VIEWS = {
+const VIEWS = {
   costado: { label: 'Costado', az: 14, el: 7 },
   atras: { label: 'Atrás', az: 104, el: 12 },
+  frente: { label: 'Frente', az: -76, el: 8 },
   arriba: { label: 'Arriba', az: 14, el: 66 },
 };
+// Cada golpe puede mover sus ángulos, para que la figura se vea desde donde está filmado el video.
+export const viewsOf = (stroke) => ({ ...VIEWS, ...stroke.views });
 
 const BONES = [
   ['shR', 'shL'], ['hipR', 'hipL'], ['shR', 'hipR'], ['shL', 'hipL'],
@@ -21,17 +24,17 @@ const BONES = [
 const JOINTS = ['shR', 'shL', 'elbowR', 'elbowL', 'handR', 'handL', 'hipR', 'hipL', 'kneeR', 'kneeL', 'ankleR', 'ankleL'];
 
 // Cámara: az = 0 mira desde el costado derecho del jugador; positivo la lleva hacia atrás de él.
-const camera = ({ az, el }, w, h) => {
+const camera = ({ az, el }, w, h, { x = -0.02, y = 0.94, z = 0.05, tall = 2.2, wide = 2.75 } = {}) => {
   const high = Math.max(0, (el - 20) / 46); // desde arriba entra menos alto y más largo
   const a = az * Math.PI / 180, e = el * Math.PI / 180;
-  const target = [-0.02, 0.94, 0.05 - 0.02 * high];
+  const target = [x, y, z - 0.02 * high];
   const dir = [-Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
   const dist = 6;
   const eye = add(target, mul(dir, dist));
   const fwd = mul(dir, -1);
   const right = norm(cross(fwd, [0, 1, 0]));
   const up = cross(right, fwd);
-  const scale = Math.min(h / (2.2 + 0.35 * high), w / 2.75) * dist;
+  const scale = Math.min(h / (tall + 0.35 * high), w / wide) * dist;
   return (p) => {
     const v = sub(p, eye);
     const z = dot(v, fwd);
@@ -79,11 +82,11 @@ const blob = (ctx, balls, color) => {
 
 const mid = (a, b, t = 0.5) => add(mul(a, 1 - t), mul(b, t));
 
-const drawCourt = (ctx, P, w, h) => {
+const drawCourt = (ctx, P, w, h, line) => {
   ctx.fillStyle = '#16191f'; ctx.fillRect(0, 0, w, h);
   const quad = (pts, fill) => { ctx.beginPath(); pts.map(P).forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](p.x, p.y)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
   quad([[-1.7, 0, -1.7], [2.1, 0, -1.7], [2.1, 0, 1.7], [-1.7, 0, 1.7]], '#1f3a5c');
-  quad([[0.95, 0, -1.7], [1.01, 0, -1.7], [1.01, 0, 1.7], [0.95, 0, 1.7]], 'rgba(255,255,255,.55)');
+  if (line !== null) quad([[line, 0, -1.7], [line + 0.06, 0, -1.7], [line + 0.06, 0, 1.7], [line, 0, 1.7]], 'rgba(255,255,255,.55)');
 };
 
 const drawRacket = (ctx, P, j, color) => {
@@ -108,18 +111,26 @@ const drawRacket = (ctx, P, j, color) => {
   for (const s of [-1, 1]) line(throat, add(center, add(mul(axis, -0.8 * SIZE.headL), mul(wide, s * 0.6 * SIZE.headW))), 0.016 * k, color);
 };
 
-// Dónde está la pelota: llega desde la red y sale después del impacto; el golpe la pone en las cuerdas.
-const ballAt = (stroke, frames, t, from) => {
+// Dónde está la pelota. Antes del impacto llega con la velocidad `in` y después sale con `out` ([x, y, z] por segundo
+// del video); el golpe la pone en las cuerdas. En el saque sale de la mano izquierda en `toss.t` y sube hasta `toss.top`.
+export const ballAt = (stroke, frames, t, ball = stroke.ball, from) => {
   const c = skeletonAt(frames, stroke.contact, from).racket.center;
   const dt = t - stroke.contact;
-  if (dt < -1.6 || dt > 0.9) return null;
-  const { vx, vy } = stroke.ball;
-  return dt < 0 ? [c[0] - vx * dt, c[1] + 0.12 * dt, c[2]] : [c[0] + vx * 1.5 * dt, c[1] + vy * dt, c[2] - 0.2 * dt];
+  if (dt > 0.9) return null;
+  if (dt >= 0) return add(c, mul(ball.out, dt));
+  const { toss } = ball;
+  if (!toss) return dt < -(ball.seen || 1.6) ? null : add(c, mul(ball.in, -dt));
+  const hand = add(skeletonAt(frames, Math.min(t, toss.t), from).handL, [0, 0.05, 0]);
+  if (t <= toss.t) return hand;
+  const up = Math.sqrt(Math.max(0, toss.top - hand[1])), down = Math.sqrt(Math.max(0, toss.top - c[1]));
+  const k = (t - toss.t) / (stroke.contact - toss.t), s = k * (up + down) - up; // s = 0 en el punto más alto
+  return [hand[0] + (c[0] - hand[0]) * k, toss.top - s * s, hand[2] + (c[2] - hand[2]) * k];
 };
 
 // Dibuja un cuadro. `hot`: articulaciones a marcar en rojo. `ok`: figura correcta o con error.
 // `trail`: cuántos segundos del recorrido de la raqueta quedan dibujados. `from`: ver skeletonAt.
-export const drawFigure = (canvas, { stroke, frames, t, view, ok, hot = [], trail = 2.4, from }) => {
+// `ball`: el recorrido de la pelota, si en el error es otro.
+export const drawFigure = (canvas, { stroke, frames, t, view, ok, hot = [], trail = 2.4, from, ball }) => {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
@@ -127,11 +138,11 @@ export const drawFigure = (canvas, { stroke, frames, t, view, ok, hot = [], trai
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const P = camera(view, w, h);
+  const P = camera(view, w, h, stroke.frame);
   const j = skeletonAt(frames, t, from);
   const tint = ok ? GOOD : BAD;
 
-  drawCourt(ctx, P, w, h);
+  drawCourt(ctx, P, w, h, stroke.line === undefined ? 0.95 : stroke.line);
   ctx.fillStyle = 'rgba(0,0,0,.35)';
   const g = P([(j.ankleR[0] + j.ankleL[0]) / 2, 0, (j.ankleR[2] + j.ankleL[2]) / 2]);
   ctx.beginPath(); ctx.ellipse(g.x, g.y, 0.5 * g.k, (0.1 + 0.4 * Math.sin(view.el * Math.PI / 180)) * g.k, 0, 0, 7); ctx.fill();
@@ -142,7 +153,7 @@ export const drawFigure = (canvas, { stroke, frames, t, view, ok, hot = [], trai
   ctx.lineCap = 'butt';
   for (let i = 0; i <= steps; i++) {
     const tt = t - span + span * i / steps;
-    if (tt < 0) continue;
+    if (tt < stroke.start) continue;
     const p = P(skeletonAt(frames, tt, from).racket.center);
     if (prev) { ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y); ctx.lineWidth = 1 + 3 * i / steps; ctx.globalAlpha = trail > 3 ? 0.35 + 0.5 * i / steps : 0.75 * i / steps; ctx.strokeStyle = tint; ctx.stroke(); }
     prev = p;
@@ -172,11 +183,11 @@ export const drawFigure = (canvas, { stroke, frames, t, view, ok, hot = [], trai
   });
   part([q.head], () => {
     capsule(ctx, q.chest, q.head, 0.055, 0.05, BODY.skin);
-    const crown = P(add(j.head, [0, 0.045, 0])), jaw = P(add(j.head, add([0, -0.05, 0], mul(j.face, 0.025))));
+    const on = (up, front) => add(j.head, add(mul(j.crown, up), mul(j.face, front)));
+    const crown = P(on(0.045, 0)), jaw = P(on(-0.05, 0.025));
     capsule(ctx, crown, jaw, 0.098, 0.072, BODY.skin);
-    const back = P(add(j.head, add([0, 0.06, 0], mul(j.face, -0.03))));
-    capsule(ctx, back, P(add(j.head, add([0, 0.085, 0], mul(j.face, 0.02)))), 0.096, 0.08, BODY.hair);
-    const nose = add(j.head, add([0, -0.005, 0], mul(j.face, 0.105)));
+    capsule(ctx, P(on(0.06, -0.03)), P(on(0.085, 0.02)), 0.096, 0.08, BODY.hair);
+    const nose = on(-0.005, 0.105);
     if (P(nose).z < P(j.head).z + 0.07) capsule(ctx, P(nose), P(nose), 0.018, 0.018, BODY.skin);
   });
   part([P(j.racket.center), q.handR], () => drawRacket(ctx, P, j, BODY.racket));
@@ -196,9 +207,25 @@ export const drawFigure = (canvas, { stroke, frames, t, view, ok, hot = [], trai
     ctx.beginPath(); ctx.arc(q[k].x, q[k].y, bad ? 4 : 2.6, 0, 7); ctx.fillStyle = bad ? BAD : '#fff'; ctx.fill();
   }
 
-  const ball = ballAt(stroke, frames, t, from);
-  if (ball) {
-    const b = P(ball);
+  if (!ok && hot.includes('head')) { ctx.beginPath(); ctx.arc(q.head.x, q.head.y, 0.17 * q.head.k, 0, 7); ctx.fillStyle = 'rgba(255,107,94,.3)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = BAD; ctx.stroke(); }
+
+  const flying = (tt) => {
+    const b = ballAt(stroke, frames, tt, ball, from);
+    if (!b || !from || from.ball === ball) return b;
+    return mid(ballAt(stroke, frames, tt, from.ball, from) || b, b, from.k); // la pelota del error anterior también pasa sin saltar
+  };
+  const now = flying(t);
+  if (now) {
+    // En los golpes altos la pelota cruza el cuadro de arriba a abajo: la estela muestra de dónde viene
+    if (stroke.ball.toss || stroke.ball.seen) for (let i = 8; i > 0; i--) {
+      const b = flying(t - i * 0.14);
+      if (!b || t - i * 0.14 < stroke.start) continue;
+      const p = P(b);
+      ctx.globalAlpha = 0.45 * (1 - i / 9);
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.5, 0.02 * p.k), 0, 7); ctx.fillStyle = '#e4f83c'; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const b = P(now);
     ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(3, 0.036 * b.k), 0, 7); ctx.fillStyle = '#e4f83c'; ctx.fill();
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.stroke();
   }

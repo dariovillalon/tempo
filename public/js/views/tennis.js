@@ -4,11 +4,16 @@
 import { escapeHtml, sanitizeUrl } from '../utils.js';
 import { icons } from '../icons.js';
 import { withError } from '../tennis/rig.js';
-import { drawFigure, VIEWS } from '../tennis/figure.js';
+import { drawFigure, viewsOf } from '../tennis/figure.js';
 import { drive } from '../tennis/drive.js';
+import { reves1 } from '../tennis/reves1.js';
+import { reves2 } from '../tennis/reves2.js';
+import { saque } from '../tennis/saque.js';
+import { smash } from '../tennis/smash.js';
+import { volea } from '../tennis/volea.js';
 
-const STROKES = [drive];
-const SOON = ['Revés a una mano', 'Revés a dos manos', 'Saque', 'Smash', 'Volea'];
+const STROKES = [drive, reves1, reves2, saque, smash, volea];
+let chosen = drive; // al volver a Tenis sigue en el golpe que estabas mirando
 const RATES = [1, 2, 0.5];
 const PLAYING = 1, PAUSED = 2;
 
@@ -34,8 +39,7 @@ const watchUrl = (v) => `https://www.youtube.com/watch?v=${v.id}${v.start ? `&t=
 const template = (stroke) => `
   <div class="tn">
     <div class="tn-strokes" role="group" aria-label="Golpe">
-      ${STROKES.map(s => `<button class="tn-chip ${s === stroke ? 'on' : ''}" aria-pressed="${s === stroke}">${escapeHtml(s.name)}</button>`).join('')}
-      ${SOON.map(n => `<button class="tn-chip" disabled title="Próximamente">${escapeHtml(n)}</button>`).join('')}
+      ${STROKES.map(s => `<button class="tn-chip ${s === stroke ? 'on' : ''}" data-stroke="${s.id}" aria-pressed="${s === stroke}">${escapeHtml(s.name)}</button>`).join('')}
     </div>
 
     <section class="card tn-video">
@@ -62,8 +66,8 @@ const template = (stroke) => `
     </section>
 
     <section class="card tn-compare">
-      <div class="tn-seg" role="group" aria-label="Ángulo">${Object.entries(VIEWS).map(([k, v]) => `<button data-view="${k}">${v.label}</button>`).join('')}</div>
-      <div class="tn-figs">
+      <div class="tn-seg" role="group" aria-label="Ángulo">${Object.entries(viewsOf(stroke)).map(([k, v]) => `<button data-view="${k}">${v.label}</button>`).join('')}</div>
+      <div class="tn-figs ${stroke.frame?.tall > 3 ? 'tall' : ''}">
         <figure class="tn-fig ok"><canvas></canvas><figcaption>Bien</figcaption></figure>
         <figure class="tn-fig bad"><canvas></canvas><figcaption></figcaption></figure>
       </div>
@@ -82,15 +86,16 @@ const sheetHtml = (stroke, p, i) => `
   </div>
   <div class="tn-src">Fuentes: ${p.sources.map(k => stroke.sources[k]).map(s => `<a href="${sanitizeUrl(s.url)}" target="_blank" rel="noopener">${escapeHtml(s.label)}</a>`).join(' · ')}</div>`;
 
-export const renderTennis = (root) => {
-  const stroke = STROKES[0];
+export const renderTennis = (root, stroke = chosen, touched = false) => {
+  chosen = stroke;
+  const VIEWS = viewsOf(stroke), viewOf = (p) => ({ ...VIEWS[p.view || stroke.view || 'costado'] });
   root.innerHTML = template(stroke);
   const $ = (q) => root.querySelector(q);
   const $$ = (q) => [...root.querySelectorAll(q)];
 
   let phase = 0, T = stroke.phases[0].key;
   let playing = false, loop = false, rate = 1, mode = 'golpe';
-  let view = { ...VIEWS.costado };
+  let view = viewOf(stroke.phases[0]);
   let bad = withError(stroke.frames, stroke.phases[0].patch);
   let blend = null; // al cambiar de error en marcha, la figura pasa de uno a otro sin saltar
   let dirty = true;
@@ -100,7 +105,7 @@ export const renderTennis = (root) => {
   // la clase los necesita. Eso se define al crear el reproductor, así que hay uno por tipo.
   let YT = null, player = null, playerKind = '', ready = false, failed = false, priming = false, alive = true;
   let seen = 0, seenAt = 0, waitingSince = 0;
-  let touched = false; // hasta el primer toque queda la portada: no arranca nada solo
+  // Hasta el primer toque (`touched`) queda la portada: no arranca nada solo
   const broken = new Set(); // videos que YouTube no deja ver: los demás siguen andando
   const synced = () => ready && !failed && mode === 'golpe' && playerKind === 'golpe' && !broken.has(stroke.video.id);
 
@@ -159,7 +164,7 @@ export const renderTennis = (root) => {
   const loadClip = () => {
     const c = clip();
     $('.tn-credit').innerHTML = mode === 'golpe'
-      ? `${escapeHtml(c.who)}, en cámara lenta. Video de <a href="${watchUrl(c)}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a>`
+      ? `${escapeHtml(c.who)}, en cámara lenta. Video de <a href="${watchUrl(c)}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a>${c.note ? `. ${escapeHtml(c.note)}` : ''}`
       : `${escapeHtml(c.name)}, de ${mmss(c.start)} a ${mmss(c.end)}. <a href="${watchUrl(c)}" target="_blank" rel="noopener">Ver la clase entera</a>`;
     $('.tn-fail').hidden = true;
     if (failed || broken.has(c.id)) { showFail(); return; }
@@ -204,7 +209,7 @@ export const renderTennis = (root) => {
   };
 
   const setPhase = (i) => {
-    if (playing) blend = { frames: bad, at: performance.now() };
+    if (playing) blend = { frames: bad, ball: stroke.phases[phase].ball, at: performance.now() };
     phase = i;
     bad = withError(stroke.frames, stroke.phases[i].patch);
     dirty = true;
@@ -216,7 +221,7 @@ export const renderTennis = (root) => {
     setPhase((i + n) % n);
     const p = stroke.phases[phase];
     T = p.key;
-    view = { ...VIEWS[p.view || 'costado'] };
+    view = viewOf(p);
     blend = null;
     setPlaying(false);
     if (mode === 'error' && !p.errorVideo) mode = 'golpe';
@@ -229,7 +234,7 @@ export const renderTennis = (root) => {
   // ----- Reloj -----
   // Con la clase puesta, las figuras repiten la fase que se está explicando
   const looping = () => loop || mode !== 'golpe';
-  const range = () => (looping() ? [stroke.phases[phase].from, stroke.phases[phase].to] : [0, stroke.duration]);
+  const range = () => (looping() ? [stroke.phases[phase].from, stroke.phases[phase].to] : [stroke.start, stroke.end]);
   let last = performance.now(), raf = 0;
   const tick = (now) => {
     raf = requestAnimationFrame(tick);
@@ -263,7 +268,7 @@ export const renderTennis = (root) => {
     const p = stroke.phases[phase];
     const [good, wrong] = $$('.tn-fig canvas');
     drawFigure(good, { stroke, frames: stroke.frames, t: T, view, trail: p.trail, ok: true });
-    drawFigure(wrong, { stroke, frames: bad, t: T, view, trail: p.trail, from: blend && { frames: blend.frames, k: Math.max(0, k) }, ok: false, hot: T >= p.from && T <= p.to ? p.hot : [] });
+    drawFigure(wrong, { stroke, frames: bad, t: T, view, trail: p.trail, ball: p.ball, from: blend && { frames: blend.frames, ball: blend.ball, k: Math.max(0, k) }, ok: false, hot: T >= p.from && T <= p.to ? p.hot : [] });
     $$('.tn-phase').forEach((b, i) => {
       const q = stroke.phases[i];
       b.querySelector('i').style.width = `${Math.max(0, Math.min(1, (T - q.from) / (q.to - q.from))) * 100}%`;
@@ -274,7 +279,13 @@ export const renderTennis = (root) => {
   root.querySelector('.tn').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.phase) goPhase(Number(b.dataset.phase));
+    if (b.dataset.stroke) {
+      if (b.dataset.stroke === stroke.id) return;
+      window._viewCleanup(); // corta el video anterior antes de montar el nuevo
+      renderTennis(root, STROKES.find(s => s.id === b.dataset.stroke), true);
+      root.querySelector('.tn-strokes .on').focus();
+    }
+    else if (b.dataset.phase) goPhase(Number(b.dataset.phase));
     else if (b.dataset.step) goPhase(phase + Number(b.dataset.step));
     else if (b.dataset.mode) { if (b.dataset.mode !== mode || mode !== 'golpe') { mode = b.dataset.mode; touched = true; setPlaying(false, false); paint(); loadClip(); } }
     else if (b.classList.contains('tn-rate')) { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; if (synced()) player.setPlaybackRate(rate); paintControls(); }
@@ -297,6 +308,7 @@ export const renderTennis = (root) => {
   const ro = new ResizeObserver(() => { dirty = true; });
   ro.observe(figs);
 
+  $('.tn-strokes .on').scrollIntoView({ block: 'nearest', inline: 'center' }); // en el celular la fila se desliza
   paint(); paintControls(); loadClip();
   raf = requestAnimationFrame(tick);
 
