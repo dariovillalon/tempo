@@ -1,6 +1,7 @@
 // Que las figuras sigan siendo cuerpos posibles y que cada error muestre lo que dice.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { skeletonAt, withError, add, mul, sub, len, SIZE } from '../public/js/tennis/rig.js';
 import { ballAt, viewsOf } from '../public/js/tennis/figure.js';
 import { drive } from '../public/js/tennis/drive.js';
@@ -9,6 +10,8 @@ import { reves2 } from '../public/js/tennis/reves2.js';
 import { saque } from '../public/js/tennis/saque.js';
 import { smash } from '../public/js/tennis/smash.js';
 import { volea } from '../public/js/tennis/volea.js';
+import { JOINTS, degrees, drawSkeleton, phaseAt, round5 } from '../public/js/tennis/overlay.js';
+import { reading } from '../public/js/views/tennis-real.js';
 
 const STROKES = [drive, reves1, reves2, saque, smash, volea];
 const BODY = ['head', 'shR', 'shL', 'elbowR', 'elbowL', 'handR', 'handL', 'hipR', 'hipL', 'kneeR', 'kneeL', 'ankleR', 'ankleL'];
@@ -148,4 +151,64 @@ test('volea: cada error muestra lo que dice', () => {
   assert.ok(at(null, 34.6).ballR[2] - at('paso', 34.6).ballR[2] > 0.3, 'no mueve las piernas');
   assert.ok(tip(at(null, c))[1] > at(null, c).handR[1] && tip(at('impacto', c))[1] < at('impacto', c).handR[1] - 0.3, 'cabeza de la raqueta caída');
   assert.ok(at(null, 36.6).racket.center[2] - at('final', 36.6).racket.center[2] > 0.8, 'manotazo');
+});
+
+// ----- Video real con el cuerpo marcado -----
+for (const s of STROKES.filter(x => x.real)) {
+  const file = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url));
+  const points = JSON.parse(file(s.real.data));
+
+  test(`${s.name} en video: los puntos cubren cada cuadro y las fases van en orden`, () => {
+    assert.deepEqual(s.real.phases.map(p => p.id), s.phases.map(p => p.id));
+    assert.deepEqual(Object.keys(points), Object.keys(s.real.clips));
+    for (const [name, c] of Object.entries(points)) {
+      assert.equal(file(s.real.clips[name]).toString('latin1', 4, 8), 'ftyp', `${name}: no es un mp4`);
+      assert.equal(c.tracks.length, name === 'comparar' ? 2 : 1, name);
+      for (const rows of c.tracks) {
+        assert.equal(rows.length, c.frames, name);
+        for (const row of rows) {
+          assert.equal(row.length, JOINTS.length * 2);
+          assert.ok(row.every(v => v === null || (v > -0.3 && v < 1.3)), `${name}: punto lejos del jugador`);
+        }
+      }
+      assert.equal(c.starts[0], 0);
+      c.keys.forEach((k, i) => assert.equal(phaseAt(c, k), i, `${name}: el cuadro de ${s.phases[i].id} cae en otra fase`));
+      assert.equal(phaseAt(c, c.frames - 1), s.phases.length - 1);
+    }
+  });
+
+  test(`${s.name} en video: cada error marcado se ve en el ángulo`, () => {
+    s.real.phases.forEach((p, i) => {
+      assert.equal(!!p.error, !!p.measure, `${p.id}: error sin medida`);
+      if (!p.error) return;
+      assert.ok(p.why && p.hot.length && s.phases[i].fix, p.id);
+      const good = reading(points, p, i, 'bien'), bad = reading(points, p, i, 'error');
+      assert.ok(good - bad >= 25, `${p.id}: ${round5(good)} contra ${round5(bad)}`);
+      // En Comparar el que tiene el error frena en el mismo gesto que solo
+      assert.ok(Math.abs(degrees(points.comparar.tracks[1][points.comparar.keys[i]], p.measure) - bad) < 5, `${p.id}: Comparar frena en otro momento`);
+    });
+  });
+}
+
+test('al pausar, el dibujo muestra el mismo ángulo que la ficha', () => {
+  const written = [];
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'measureText' ? () => ({ width: 30 }) : k === 'fillText' ? (s) => written.push(s) : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+  const { real } = saque, points = JSON.parse(readFileSync(new URL(`../public/${real.data}`, import.meta.url)));
+  real.phases.forEach((p, i) => {
+    if (!p.measure) return;
+    written.length = 0;
+    const base = { rows: points.error.tracks[0], f: points.error.keys[i], x: 0, w: 400, h: 500, bad: true, hot: p.hot };
+    drawSkeleton(ctx, base);
+    assert.deepEqual(written, [], 'en marcha no hay número');
+    drawSkeleton(ctx, { ...base, measure: p.measure });
+    assert.deepEqual(written, [round5(reading(points, p, i, 'error'))], p.id);
+  });
+});
+
+test('ángulos: recto, escuadra y brazo a 45 grados', () => {
+  const row = (o) => JOINTS.flatMap(n => o[n] || [null, null]), arm = { joint: ['shR', 'elR', 'wrR'] };
+  assert.equal(round5(degrees(row({ shR: [0, 0], elR: [0.5, 0], wrR: [1, 0] }), arm)), '180°');
+  assert.equal(round5(degrees(row({ shR: [0, 0], elR: [0.5, 0], wrR: [0.5, 0.5] }), arm)), '90°');
+  for (const x of [0.25, 0.75]) assert.equal(round5(degrees(row({ shL: [0.5, 0.5], wrL: [x, 0.3] }), { rise: ['shL', 'wrL'] })), '45°');
+  assert.equal(degrees(row({ shR: [0, 0], elR: [0.5, 0] }), arm), null, 'sin la mano no hay ángulo');
 });

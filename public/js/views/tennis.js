@@ -11,9 +11,12 @@ import { reves2 } from '../tennis/reves2.js';
 import { saque } from '../tennis/saque.js';
 import { smash } from '../tennis/smash.js';
 import { volea } from '../tennis/volea.js';
+import { renderReal } from './tennis-real.js';
 
 const STROKES = [drive, reves1, reves2, saque, smash, volea];
 let chosen = drive; // al volver a Tenis sigue en el golpe que estabas mirando
+const LOOKS = { real: 'Video con líneas', figura: 'Figura' };
+let look = 'real'; // en los golpes que tienen las dos formas
 const RATES = [1, 2, 0.5];
 const PLAYING = 1, PAUSED = 2;
 
@@ -36,11 +39,17 @@ const loadYouTube = () => {
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const watchUrl = (v) => `https://www.youtube.com/watch?v=${v.id}${v.start ? `&t=${v.start}s` : ''}`;
 
+const topHtml = (stroke) => `
+    <div class="tn-top">
+      <div class="tn-strokes" role="group" aria-label="Golpe">
+        ${STROKES.map(s => `<button class="tn-chip ${s === stroke ? 'on' : ''}" data-stroke="${s.id}" aria-pressed="${s === stroke}">${escapeHtml(s.name)}</button>`).join('')}
+      </div>
+      ${stroke.real ? `<div class="tn-seg" role="group" aria-label="Cómo verlo">${Object.entries(LOOKS).map(([k, label]) => `<button class="${k === look ? 'on' : ''}" data-look="${k}" aria-pressed="${k === look}">${label}</button>`).join('')}</div>` : ''}
+    </div>`;
+
 const template = (stroke) => `
   <div class="tn">
-    <div class="tn-strokes" role="group" aria-label="Golpe">
-      ${STROKES.map(s => `<button class="tn-chip ${s === stroke ? 'on' : ''}" data-stroke="${s.id}" aria-pressed="${s === stroke}">${escapeHtml(s.name)}</button>`).join('')}
-    </div>
+    ${topHtml(stroke)}
 
     <section class="card tn-video">
       <div class="tn-tabs" role="group" aria-label="Video">
@@ -86,8 +95,27 @@ const sheetHtml = (stroke, p, i) => `
   </div>
   <div class="tn-src">Fuentes: ${p.sources.map(k => stroke.sources[k]).map(s => `<a href="${sanitizeUrl(s.url)}" target="_blank" rel="noopener">${escapeHtml(s.label)}</a>`).join(' · ')}</div>`;
 
+// Cambia de golpe o de forma de verlo; dice si el botón era de esos
+const navigate = (root, stroke, b) => {
+  const next = b?.dataset.stroke ? STROKES.find(s => s.id === b.dataset.stroke) : stroke;
+  if (!b?.dataset.stroke && !b?.dataset.look) return false;
+  if (next === stroke && (!b.dataset.look || b.dataset.look === look)) return true;
+  if (b.dataset.look) look = b.dataset.look;
+  window._viewCleanup(); // corta el video anterior antes de montar el nuevo
+  renderTennis(root, next, true);
+  root.querySelector(b.dataset.look ? '[data-look].on' : '.tn-strokes .on').focus();
+  return true;
+};
+const centerChosen = (root) => root.querySelector('.tn-strokes .on').scrollIntoView({ block: 'nearest', inline: 'center' }); // en el celular la fila se desliza
+
 export const renderTennis = (root, stroke = chosen, touched = false) => {
   chosen = stroke;
+  if (stroke.real && look === 'real') {
+    window._viewCleanup = renderReal(root, stroke, topHtml(stroke));
+    root.querySelector('.tn').addEventListener('click', (e) => navigate(root, stroke, e.target.closest('button')));
+    centerChosen(root);
+    return;
+  }
   const VIEWS = viewsOf(stroke), viewOf = (p) => ({ ...VIEWS[p.view || stroke.view || 'costado'] });
   root.innerHTML = template(stroke);
   const $ = (q) => root.querySelector(q);
@@ -279,13 +307,8 @@ export const renderTennis = (root, stroke = chosen, touched = false) => {
   root.querySelector('.tn').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.stroke) {
-      if (b.dataset.stroke === stroke.id) return;
-      window._viewCleanup(); // corta el video anterior antes de montar el nuevo
-      renderTennis(root, STROKES.find(s => s.id === b.dataset.stroke), true);
-      root.querySelector('.tn-strokes .on').focus();
-    }
-    else if (b.dataset.phase) goPhase(Number(b.dataset.phase));
+    if (navigate(root, stroke, b)) return;
+    if (b.dataset.phase) goPhase(Number(b.dataset.phase));
     else if (b.dataset.step) goPhase(phase + Number(b.dataset.step));
     else if (b.dataset.mode) { if (b.dataset.mode !== mode || mode !== 'golpe') { mode = b.dataset.mode; touched = true; setPlaying(false, false); paint(); loadClip(); } }
     else if (b.classList.contains('tn-rate')) { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; if (synced()) player.setPlaybackRate(rate); paintControls(); }
@@ -308,7 +331,7 @@ export const renderTennis = (root, stroke = chosen, touched = false) => {
   const ro = new ResizeObserver(() => { dirty = true; });
   ro.observe(figs);
 
-  $('.tn-strokes .on').scrollIntoView({ block: 'nearest', inline: 'center' }); // en el celular la fila se desliza
+  centerChosen(root);
   paint(); paintControls(); loadClip();
   raf = requestAnimationFrame(tick);
 

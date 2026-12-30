@@ -1,5 +1,7 @@
 // saque.js — el saque fase por fase. `t` = segundos del video en cámara lenta (ver drive.js).
 
+import { saqueReal } from './saque-real.js';
+
 const TM = { id: 'ItmHqzMkoSE', name: 'Tenis Moderno', title: 'Cómo sacar en tenis en solo 10 minutos' };
 const MT = { id: 'mes-eb7xDOs', name: 'Momento Tenis', title: '5 errores que destruirán tu saque' };
 
@@ -42,6 +44,7 @@ const frames = [
 export const saque = {
   id: 'saque',
   name: 'Saque',
+  real: saqueReal,
   start: 9,
   end: 24.5,
   contact: 19.42,

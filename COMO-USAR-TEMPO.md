@@ -47,6 +47,7 @@
 - **▶** corre el golpe entero; **Repetir fase** se queda en una; el botón **1×** cambia la velocidad.
 - **Golpe real** es un profesional en cámara lenta; **La clase** y **El error** van al minuto justo donde un entrenador lo explica.
 - **Costado / Atrás / Frente / Arriba** cambia el ángulo; también podés arrastrar la figura para girarla.
+- El **Saque** abre en **Video con líneas**: jugadores reales con el cuerpo marcado encima. **Bien**, **Con errores** (lo que está mal, en rojo) o **Comparar** los dos a la par. Al pausar aparece el ángulo; los botones de los costados van cuadro por cuadro y **Líneas** las saca. En **Figura** está la versión de siempre.
 - Es técnica general de entrenadores (las fuentes están abajo de cada fase), no un análisis de tu golpe.
 
 ## Obsidian

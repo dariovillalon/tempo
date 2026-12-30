@@ -54,7 +54,13 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
   `views` (ángulos propios) y `ball` (`in` si viene del rival, `toss` si la lanza el jugador). En las poses, `tilt`, `gaze` y
   `holdAt` son opcionales, pero si una va en un cuadro tiene que estar en el primero.
 - **Golpe nuevo:** archivo como `drive.js`, sumarlo a `STROKES` en la vista y en `test/tennis.test.mjs`. Cada indicación lleva fuente. Los videos se
-  embeben de YouTube (verificar que permitan embeber); no copiar videos ni imágenes al repo, que es público.
+  embeben de YouTube (verificar que permitan embeber); no copiarlos al repo, que es público. Excepción: clips con licencia
+  que permita distribuirlos, con su origen anotado en `public/media/tennis/LICENCIA.md` (dos de los del saque son solo para uso no comercial).
+- **Video con líneas:** si el golpe tiene `real` (hoy solo `saque-real.js`), abre en `views/tennis-real.js`; la figura queda a un toque.
+  `overlay.js` dibuja los puntos de `public/media/tennis/<golpe>.json`: `tracks` (uno por jugador, un renglón por cuadro, x e y de 0 a 1 en el orden
+  de `JOINTS`, `null` = no se ve), `starts` (primer cuadro de cada fase) y `keys` (el que se muestra). Manda el cuadro que informa el video, no un reloj.
+  No dibujar sobre YouTube: sus reglas restringen tapar el reproductor.
+- El texto de cada fase tiene que coincidir con lo que hace ese jugador; si en algo no es un buen ejemplo, va en `off`.
 
 ## Secciones que se sacaron (dic-2026)
 
