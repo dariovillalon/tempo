@@ -93,7 +93,7 @@ export const volea = {
       good: ['Acercate con las piernas: cuanto más cerca del cuerpo le pegás, más control.', 'Con tiempo, el paso es con el pie contrario: el izquierdo en la volea de derecha.', 'Acá Federer llega exigido: pisa con el derecho y estira el brazo.'],
       error: 'Estirar el brazo sin mover las piernas',
       why: 'La pelota queda lejos del cuerpo y perdés mucho control.',
-      fix: 'Hacé fuerza con la pierna derecha y pasá el peso a la izquierda mientras le pegás.',
+      fix: 'Hacé fuerza con la pierna derecha y pasá el peso a la izquierda al pegarle, no antes.',
       hot: ['kneeR', 'kneeL', 'elbowR'],
       patch: {
         31.4: { pelvis: [0, 0.86, 0.0], footR: [0.02, 0.24, 14, 0, 0], footL: [0.02, -0.22, -8, 0, 0] },
@@ -109,14 +109,14 @@ export const volea = {
       },
       clase: { ...TM, start: 372, end: 400 },
       errorVideo: { ...TM, start: 318, end: 350 },
-      sources: ['tm', 'active'],
+      sources: ['tm', 'sara', 'active'],
     },
     {
       id: 'impacto', short: 'Impacto', name: 'Punto de impacto', from: 34.9, to: 35.6, key: 35.15,
-      good: ['Pegale adelante del cuerpo, con la muñeca firme.', 'La cabeza de la raqueta queda más alta que la muñeca.', 'Pensá en congelarte al pegarle: es un golpe de bloqueo.'],
+      good: ['Pegale adelante del cuerpo, con la muñeca firme.', 'La cabeza de la raqueta arranca más alta que la muñeca, y la muñeca no se afloja.', 'Frená la raqueta al pegarle, como un bloqueo, mientras el cuerpo sigue hacia adelante.'],
       error: 'Dejar caer la cabeza de la raqueta',
       why: 'La pelota sale flotando hacia arriba.',
-      fix: 'Si viene baja, bajá vos con las rodillas y mantené la raqueta por encima de la muñeca.',
+      fix: 'Si viene baja, bajá vos con las rodillas. La raqueta puede quedar a la altura de la mano, pero con la muñeca firme.',
       hot: ['handR', 'elbowR'],
       ball: { in: [1.6, 0.05, 0], out: [1.3, 0.9, -0.2] },
       patch: {
