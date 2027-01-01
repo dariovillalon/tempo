@@ -300,7 +300,8 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
         if (next > V || V - next > 0.35) V = next; // el video avisa a saltos: no retroceder por eso
       } else if (st !== null) {
         waitingSince ||= now;
-        if (now - waitingSince > 4000) V += dt * speed; // el video no arranca: que sigan las figuras
+        // No arranca solo (en el iPhone pasa con el ahorro de batería): se destapa para tocar el botón de YouTube
+        if (now - waitingSince > 5000) $('.tn-poster').hidden = true;
       } else if (ready || failed) {
         V += dt * speed;
       }
