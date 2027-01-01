@@ -48,7 +48,7 @@ export const smash = {
   frame: { x: 0.15, y: 1.42, tall: 3.05 },
   ball: { in: [0.22, 0.5, 0], out: [2.6, -0.9, -0.2], seen: 3 },
   views: { costado: { label: 'Costado', az: 8, el: 5 }, atras: { label: 'Atrás', az: 106, el: 6 } },
-  video: { id: 'zF-rgzqIxn8', name: 'procomparetennis', who: 'Roger Federer', note: 'La pelota sale de cuadro: el momento del impacto es estimado.' },
+  videos: [{ id: 'zF-rgzqIxn8', name: 'procomparetennis', who: 'Roger Federer', note: 'La pelota sale de cuadro: el momento del impacto es estimado.' }],
   frames,
   phases: [
     {

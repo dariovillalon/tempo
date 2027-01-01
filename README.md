@@ -12,7 +12,7 @@ Tu dashboard local-first para organizar el día, llevar pendientes, fitness y cu
 - **Pizarra** — múltiples pizarras con post-its arrastrables, 6 colores, edición inline. Doble-click para crear, click derecho para cambiar color.
 - **Pomodoro** — timer circular con presets (foco/break/largo), historial visual de los últimos 7 días, asociar el foco a un pendiente, modo pantalla completa, notificaciones.
 - **Obsidian** — lector del vault: notas con búsqueda, últimos cambios, grafo de links y tablero de tickets. Editable cuando corre en la máquina del vault; en la nube, copia de solo lectura.
-- **Tenis** — el golpe fase por fase: video real en cámara lenta y, al lado, una figura que lo hace bien y otra con el error típico. Drive, revés a una y a dos manos, saque, smash y volea. El saque además se ve en video real con el cuerpo marcado encima.
+- **Tenis** — el golpe fase por fase, en video de un profesional en cámara lenta, con la técnica, el error típico y cómo corregirlo. Drive, revés a una y a dos manos, saque, smash y volea. Además, una figura 3D para verlo desde cualquier ángulo.
 - **Fitness, Cuentas, Promociones, Empleado, Vuelos, BTC Alerts** — el resto de las secciones, en el menú.
 - **Ajustes** — nombre, tema (oscuro/claro), parámetros de pomodoro, conectar/desconectar vault, calendarios de Google, exportar/importar JSON con todo el estado y notas.
 - **Captura rápida (⌘K)** — palette tipo Linear: tipeá un pendiente para agregarlo, buscá en tus notas o usá `/hoy`, `/fitness`, `/cuentas`, etc.

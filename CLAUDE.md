@@ -44,10 +44,14 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
 
 ## Tenis
 
-- `views/tennis.js` (pantalla y reloj), `js/tennis/rig.js` (esqueleto 3D, sin DOM), `figure.js` (canvas) y un archivo de
+- `views/tennis.js` (pantalla y reloj), `views/tennis-clip.js` (el error en video), `js/tennis/rig.js` (esqueleto 3D, sin DOM), `figure.js` (canvas) y un archivo de
   datos por golpe (`drive.js`, `reves1.js`, `reves2.js`, `saque.js`, `smash.js`, `volea.js`).
   Está en `STATELESS`: redibujar cortaría el video. No guarda nada en el estado.
-- **Un solo reloj:** `t` = segundos del video en cámara lenta. Al cambiar el video de un golpe hay que recalibrar sus cuadros.
+- **Manda el reloj del video.** Cada golpe tiene `videos` (uno o más; con más de uno aparece el selector de jugador). `marks` = `[dónde empieza, cuadro
+  que se muestra]` de cada fase y `end`, en segundos de ese video; `tall` si es vertical. `timing.js` lo pasa al tiempo `t` de la figura, así que
+  cambiar un video es medir sus `marks`, sin tocar los cuadros. Sin `marks`, el video comparte el tiempo de la figura.
+- **YouTube tapa la imagen** con su título unos 4 segundos cada vez que arranca (`VEIL`), y si se pausa antes, queda. Por eso al tocar una fase se llega
+  en cámara lenta y recién ahí frena; con la imagen ya limpia se salta en pausa, que no lo trae de vuelta.
 - **Los errores** son parches sobre los cuadros buenos (`withError`), no otra animación. `node --test test/*.mjs` revisa que
   el cuerpo sea posible y que cada error se note.
 - **Lo que cambia por golpe** va en su archivo: `start`/`end`/`contact`, `line` (`null` = sin línea de fondo), `frame` (encuadre),
@@ -55,12 +59,11 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
   `holdAt` son opcionales, pero si una va en un cuadro tiene que estar en el primero.
 - **Golpe nuevo:** archivo como `drive.js`, sumarlo a `STROKES` en la vista y en `test/tennis.test.mjs`. Cada indicación lleva fuente. Los videos se
   embeben de YouTube (verificar que permitan embeber); no copiarlos al repo, que es público. Excepción: clips con licencia
-  que permita distribuirlos, con su origen anotado en `public/media/tennis/LICENCIA.md` (dos de los del saque son solo para uso no comercial).
-- **Video con líneas:** si el golpe tiene `real` (hoy solo `saque-real.js`), abre en `views/tennis-real.js`; la figura queda a un toque.
-  `overlay.js` dibuja los puntos de `public/media/tennis/<golpe>.json`: `tracks` (uno por jugador, un renglón por cuadro, x e y de 0 a 1 en el orden
-  de `JOINTS`, `null` = no se ve), `starts` (primer cuadro de cada fase) y `keys` (el que se muestra). Manda el cuadro que informa el video, no un reloj.
-  No dibujar sobre YouTube: sus reglas restringen tapar el reproductor.
-- El texto de cada fase tiene que coincidir con lo que hace ese jugador; si en algo no es un buen ejemplo, va en `off`.
+  que permita distribuirlos, con su origen anotado en `public/media/tennis/LICENCIA.md` (el del saque es solo para uso no comercial).
+- **Error en video:** si el golpe tiene `errorClip` (hoy solo `saque-error.js`), la ficha de esas fases muestra el clip y `overlay.js` marca en rojo la parte
+  del cuerpo (`hot`). Puntos en `public/media/tennis/<golpe>-error.json`: `rows` (un renglón por cuadro, x e y de 0 a 1 en el orden de `JOINTS`, `null` = no
+  se ve), `starts` y `keys`. No dibujar sobre YouTube: sus reglas restringen tapar el reproductor.
+- El texto de cada fase tiene que coincidir con lo que hace ese jugador; si en algo es distinto, va en `off` del video (`{ fase: 'aclaración' }`).
 
 ## Secciones que se sacaron (dic-2026)
 

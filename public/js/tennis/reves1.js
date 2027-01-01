@@ -44,7 +44,7 @@ export const reves1 = {
   contact: 10.38,
   ball: { in: [2.4, -0.3, 0], out: [3.6, 0.5, 0.1] },
   frame: { y: 1.0, tall: 2.35 },
-  video: { id: 'k80w0HKyKs0', name: 'Essential Tennis', who: 'Stan Wawrinka' },
+  videos: [{ id: 'bjLOdzxWYTU', name: 'SpinAce Tennis', who: 'Roger Federer', tall: true, end: 25.2, marks: [[0.4, 5.6], [6.6, 8.6], [11.5, 16.5], [18.6, 20.35], [21.2, 23.8]] }],
   frames,
   phases: [
     {

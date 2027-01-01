@@ -43,11 +43,13 @@
 
 ## Tenis
 - Elegí el **golpe** arriba: Drive, Revés a una mano, Revés a dos manos, Saque, Smash o Volea. En el celular la fila se desliza.
-- Tocá una **fase** (por ejemplo Giro, Caída o Impacto) y el video y las dos figuras van a ese momento.
-- **▶** corre el golpe entero; **Repetir fase** se queda en una; el botón **1×** cambia la velocidad.
-- **Golpe real** es un profesional en cámara lenta; **La clase** y **El error** van al minuto justo donde un entrenador lo explica.
-- **Costado / Atrás / Frente / Arriba** cambia el ángulo; también podés arrastrar la figura para girarla.
-- El **Saque** abre en **Video con líneas**: jugadores reales con el cuerpo marcado encima. **Bien**, **Con errores** (lo que está mal, en rojo) o **Comparar** los dos a la par. Al pausar aparece el ángulo; los botones de los costados van cuadro por cuadro y **Líneas** las saca. En **Figura** está la versión de siempre.
+- Tocá **▶** y ves el golpe entero en un profesional, en cámara lenta. En el saque podés elegir entre **Djokovic** y **Sinner**.
+- Tocá una **fase** (por ejemplo Trofeo o Impacto): el video llega despacio y frena justo ahí. Los botones de los costados van cuadro por cuadro.
+- El botón **1×** cambia la velocidad.
+- Abajo está cómo se hace, el error típico y cómo corregirlo. En el saque, tres fases muestran el error en un jugador real, marcado en rojo.
+- **La explicación de un profe** y **El error, explicado** van al minuto justo de la clase de un entrenador.
+- **Ver en 3D** abre dos figuras, bien y con el error: arrastralas para girarlas.
+- Los videos vienen de YouTube: hace falta internet, y al arrancar se ve su título unos segundos.
 - Es técnica general de entrenadores (las fuentes están abajo de cada fase), no un análisis de tu golpe.
 
 ## Obsidian
