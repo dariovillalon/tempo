@@ -1992,8 +1992,11 @@ body.todo-dragging, body.todo-dragging * { user-select: none; -webkit-user-selec
 .tn-play { background: var(--accent); color: #1a1408; }
 .tn-play:hover { background: var(--accent-2); }
 .tn-play svg { fill: currentColor; }
-.tn-rate { margin-left: auto; min-width: 56px; justify-content: center; font-variant-numeric: tabular-nums; }
+.tn-play.more { display: flex; align-items: center; gap: 8px; width: auto; padding: 0 20px 0 17px; border-radius: 999px; font-size: 14px; font-weight: 650; }
+.tn-rate { margin-left: auto; min-width: 92px; justify-content: center; }
 .tn-back { justify-self: start; }
+.tn-players button { display: grid; gap: 1px; justify-items: center; }
+.tn-players small { font-size: 11px; font-weight: 400; color: var(--text-3); }
 .tn-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .tn-credit { font-size: 12px; color: var(--text-3); }
 .tn-credit strong { color: var(--text); font-weight: 600; }
@@ -2036,13 +2039,22 @@ body.todo-dragging, body.todo-dragging * { user-select: none; -webkit-user-selec
   .tn, .tn[data-shape="wide"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "golpes" "video" "ficha"; }
 }
 @media (max-width: 600px) {
-  .tn { gap: 14px; }
+  /* Con el video a la vista tienen que entrar el título de la fase y lo primero para mirar: el crédito va al final */
+  .tn, .tn[data-shape="wide"] { gap: 12px; grid-template-areas: none; }
+  .tn-watch, .tn-read, .tn-who { display: contents; }
+  .tn-strokes { grid-area: auto; }
+  .tn-sheet { order: 1; margin-top: 4px; }
+  .tn-credit { order: 2; }
+  .tn-3d { order: 3; }
+  .tn-sheet h2 { margin-bottom: 10px; font-size: 23px; }
   .tn-strokes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -13px; padding: 0 13px; }
   .tn-chip { flex: none; padding: 9px 14px; }
   .tn-seg button { padding: 10px 13px; }
   .tn-hero { gap: 12px; }
-  /* Entra entero con las fases al lado y los controles abajo, sin deslizar */
-  .tn[data-shape="tall"] .tn-stage { width: min(100% - 92px, (100dvh - 300px) * 9 / 16); height: auto; }
+  /* Entra entero con las fases al lado y los controles abajo, y todavía se lee el primer consejo sin deslizar */
+  .tn[data-shape="tall"] { --tn-rest: 366px; }
+  .tn[data-shape="tall"]:has(.tn-players) { --tn-rest: 430px; }
+  .tn[data-shape="tall"] .tn-stage { width: min(100% - 92px, max(300px, 100dvh - var(--tn-rest)) * 9 / 16); height: auto; }
   .tn-phases { min-width: 0; }
   .tn-phase { font-size: 13px; gap: 9px; }
   .tn-ctl { width: 44px; height: 44px; }

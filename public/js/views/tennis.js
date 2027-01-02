@@ -5,7 +5,7 @@ import { escapeHtml, sanitizeUrl } from '../utils.js';
 import { icons } from '../icons.js';
 import { withError } from '../tennis/rig.js';
 import { drawFigure, viewsOf } from '../tennis/figure.js';
-import { phaseIn, timingOf, toFigure } from '../tennis/timing.js';
+import { nextStop, phaseIn, slowOf, timingOf, toFigure } from '../tennis/timing.js';
 import { drive } from '../tennis/drive.js';
 import { reves1 } from '../tennis/reves1.js';
 import { reves2 } from '../tennis/reves2.js';
@@ -18,9 +18,12 @@ const STROKES = [drive, reves1, reves2, saque, smash, volea];
 let chosen = drive; // al volver a Tenis sigue en el golpe que estabas mirando
 const player1 = new Map(); // qué jugador elegiste en cada golpe
 let open3d = false;
-const RATES = [1, 0.5, 0.25, 2];
-const PLAYING = 1, PAUSED = 2;
+// Las dos lentas frenan en cada fase para que dé tiempo a leer; la normal va de corrido
+const SPEEDS = { lento: 'Lento', mas: 'Más lento', normal: 'Normal' };
+let speed = 'lento';
+const PLAYING = 1, PAUSED = 2, BUFFERING = 3;
 const VEIL = 4200; // ms que YouTube deja su título y su botón encima cada vez que arranca
+const STEP = 66; // ms entre cuadro y cuadro al avanzar en pausa
 
 // ----- API del reproductor de YouTube (se carga recién al entrar a Tenis) -----
 let apiPromise = null;
@@ -39,7 +42,6 @@ const loadYouTube = () => {
 };
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const comma = (n) => String(n).replace('.', ',');
 const watchUrl = (v) => `https://www.youtube.com/watch?v=${v.id}${v.start ? `&t=${v.start}s` : ''}`;
 const posterUrl = (v) => `https://i.ytimg.com/vi/${v.id}/${v.tall ? 'oardefault' : 'hqdefault'}.jpg`;
 
@@ -64,11 +66,11 @@ const template = (stroke, video) => `
         <button class="tn-ctl" data-frame="-1" aria-label="Un cuadro atrás">${icons.frameBack}</button>
         <button class="tn-ctl tn-play"></button>
         <button class="tn-ctl" data-frame="1" aria-label="Un cuadro adelante">${icons.frameFwd}</button>
-        <button class="tn-chip tn-rate" title="Velocidad"></button>
+        <button class="tn-chip tn-rate"></button>
       </div>
       <button class="tn-chip tn-back" hidden>${icons.chevLeft} Volver al golpe</button>
       <div class="tn-who">
-        ${stroke.videos.length > 1 ? `<div class="tn-seg" role="group" aria-label="Jugador">${stroke.videos.map((v, i) => `<button class="${v === video ? 'on' : ''}" data-who="${i}" aria-pressed="${v === video}">${escapeHtml(v.who)}</button>`).join('')}</div>` : ''}
+        ${stroke.videos.length > 1 ? `<div class="tn-seg tn-players" role="group" aria-label="Jugador">${stroke.videos.map((v, i) => `<button class="${v === video ? 'on' : ''}" data-who="${i}" aria-pressed="${v === video}">${escapeHtml(v.who.split(' ').at(-1))}${v.tag ? `<small>${escapeHtml(v.tag)}</small>` : ''}</button>`).join('')}</div>` : ''}
         <span class="tn-credit"></span>
       </div>
     </section>
@@ -78,6 +80,7 @@ const template = (stroke, video) => `
       <details class="tn-3d" ${open3d ? 'open' : ''}>
         <summary>Ver en 3D, desde cualquier ángulo ${icons.chevDown}</summary>
         <div class="tn-seg" role="group" aria-label="Ángulo">${Object.entries(viewsOf(stroke)).map(([k, v]) => `<button data-view="${k}">${v.label}</button>`).join('')}</div>
+        ${video.figure ? `<p class="tn-credit">${escapeHtml(video.figure)}</p>` : ''}
         <div class="tn-figs ${stroke.frame?.tall > 3 ? 'tall' : ''}">
           <figure class="tn-fig ok"><canvas></canvas><figcaption>Bien</figcaption></figure>
           <figure class="tn-fig bad"><canvas></canvas><figcaption></figcaption></figure>
@@ -122,8 +125,9 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
   const $$ = (q) => [...root.querySelectorAll(q)];
 
   let phase = at ?? 0, V = at === null ? timing.start : timing.phases[at].key;
-  let playing = false, rate = 1, mode = 'golpe';
-  let stopAt = null, leadRate = 1; // al tocar una fase, llega en cámara lenta y frena en su cuadro
+  const slow = slowOf(timing), RATE = { lento: slow, mas: slow / 2, normal: 1 };
+  let playing = false, mode = 'golpe';
+  let rate = slow, stop = -1, lead = false; // a qué velocidad va, en qué fase frena (-1 = sigue) y si es solo para mostrar esa fase
   let view = viewOf(stroke.phases[phase]);
   let bad = withError(stroke.frames, stroke.phases[phase].patch);
   let blend = null; // al cambiar de error en marcha, la figura pasa de uno a otro sin saltar
@@ -135,6 +139,10 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
   let YT = null, player = null, playerKind = '', ready = false, failed = false, alive = true;
   let seen = 0, seenAt = 0, waitingSince = 0, started = false;
   let veilUntil = Infinity; // hasta cuándo YouTube tiene su título encima; si se pausa antes, queda
+  // Cámara lenta: con la imagen ya limpia, el video queda en pausa y se avanza cuadro por cuadro. Así puede
+  // ir más lento que el mínimo de YouTube (0,25) y frenar y seguir sin que vuelva a aparecer el título.
+  let stepping = false, sentAt = 0;
+  let insisted = false, moves = 0; // arranques: si ya se insistió y cuántas veces hubo que llevarlo a su segundo
   const broken = new Set(); // videos que YouTube no deja ver: los demás siguen andando
   const synced = () => ready && !failed && mode === 'golpe' && playerKind === 'golpe' && !broken.has(video.id);
   const clip = () => (mode === 'golpe' ? video : stroke.phases[phase][mode === 'clase' ? 'clase' : 'errorVideo']);
@@ -165,34 +173,51 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
     });
   };
 
+  // La foto tapa el reproductor hasta que arranca; `busy` avisa que está cargando
+  const cover = (busy) => { $('.tn-poster').hidden = false; $('.tn-poster').classList.toggle('busy', busy); };
+
+  // YouTube solo acepta 0,25, 0,5, 0,75 y 1
+  const nativeRate = () => Math.max(0.25, Math.floor(rate * 4) / 4);
+  const clean = () => started && performance.now() > veilUntil;
+  const buffered = (t) => { const d = player.getDuration(); return player.getVideoLoadedFraction() * d >= Math.min(d - 0.1, t + 0.3); };
+
   // Corre desde V. Hasta que arranca de verdad se carga de nuevo: un salto a mitad de la carga lo manda al segundo 0
   const roll = () => {
     if (!synced()) return;
-    veilUntil = Infinity; seen = V; seenAt = performance.now(); // se empieza a contar cuando arranca de verdad
+    stepping = false; veilUntil = Infinity; seen = V; seenAt = performance.now(); // se empieza a contar cuando arranca de verdad
     if (!started) { player.mute(); player.loadVideoById({ videoId: video.id, startSeconds: V }); }
     else { player.seekTo(V, true); player.playVideo(); }
-    player.setPlaybackRate(stopAt === null ? rate : leadRate);
+    player.setPlaybackRate(nativeRate());
   };
   const halt = () => {
+    if (stepping) { stepping = false; return; } // ya está en pausa
     if (performance.now() < veilUntil) veilUntil = Infinity;
     player.pauseVideo();
+  };
+  const step = (v) => { V = seen = v; sentAt = performance.now(); player.seekTo(v, true); };
+  const startStepping = () => { stepping = true; player.pauseVideo(); step(V); };
+  // Con el título todavía por salir, se arranca lo justo antes para que al llegar a `key` ya se haya ido
+  const early = (key) => Math.max(0, key - (VEIL + 100) / 1000 * nativeRate());
+  // Arranca desde V: cuadro por cuadro si ya se puede, y si no, con el video andando
+  const go = () => {
+    playing = true; waitingSince = 0; insisted = false; moves = 0;
+    if (!synced()) return;
+    if (rate < 1 && clean() && buffered(V)) startStepping(); else roll();
   };
   const jump = () => { // en pausa: muestra el cuadro de V sin volver a arrancar
     if (!synced() || !started) return;
     player.seekTo(V, true); seen = V;
   };
-  const buffered = (t) => player.getVideoLoadedFraction() * player.getDuration() > t + 0.3;
 
   const onVideoState = (data) => {
     if (data === PLAYING) {
       $('.tn-poster').hidden = true;
-      veilUntil = performance.now() + VEIL;
+      veilUntil = performance.now() + VEIL; stepping = false;
       if (!started) { started = true; if (!playing) { halt(); return; } } // lo pausaste antes de que arrancara
-      player.setPlaybackRate(stopAt === null ? rate : leadRate); // al cargar vuelve a 1
+      if (!playing) { aim(); playing = true; paintControls(); } // le diste play tocando el propio video
+      player.setPlaybackRate(nativeRate()); // al cargar vuelve a 1
     }
-    // Si le das play o pausa tocando el propio video, todo lo demás lo sigue
-    if (data === PLAYING && !playing) { playing = true; paintControls(); }
-    if (data === PAUSED && playing) { playing = false; stopAt = null; if (performance.now() < veilUntil) veilUntil = Infinity; paintControls(); }
+    if (data === PAUSED && playing && !stepping) { playing = false; if (performance.now() < veilUntil) veilUntil = Infinity; paintControls(); }
   };
 
   const loadClip = () => {
@@ -231,17 +256,25 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
   };
   const paintControls = () => {
     const play = $('.tn-play');
-    play.innerHTML = playing ? icons.pause : icons.play;
-    play.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir');
+    const held = !playing && V > timing.start && V < timing.end - 0.05 && speed !== 'normal' && (started || failed);
+    play.classList.toggle('more', held);
+    play.innerHTML = playing ? icons.pause : `${icons.play}${held ? 'Seguir' : ''}`;
+    play.setAttribute('aria-label', playing ? 'Pausar' : held ? 'Seguir' : 'Reproducir');
     $('.tn-controls').hidden = mode !== 'golpe'; $('.tn-back').hidden = mode === 'golpe';
-    $('.tn-rate').textContent = `${comma(rate)}×`;
-    $('.tn-rate').setAttribute('aria-label', `Velocidad ${comma(rate)}, tocá para cambiar`);
+    $('.tn-rate').textContent = SPEEDS[speed];
+    $('.tn-rate').setAttribute('aria-label', `Velocidad: ${SPEEDS[speed].toLowerCase()}. Tocá para cambiar`);
     $$('[data-view]').forEach(b => { const v = VIEWS[b.dataset.view], on = v.az === view.az && v.el === view.el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   };
 
+  const aim = () => { rate = RATE[speed]; lead = false; stop = speed === 'normal' ? -1 : nextStop(timing, V); };
   const setPlaying = (on) => {
-    playing = on; waitingSince = 0; stopAt = null;
-    if (on) { if (V >= timing.end - 0.05) V = timing.start; $('.tn-poster').classList.add('busy'); roll(); } else if (synced()) halt();
+    if (on) {
+      if (V >= timing.end - 0.05) V = timing.start;
+      $('.tn-poster').classList.add('busy');
+      aim();
+      if (V === timing.start && rate < 1 && !clean()) V = early(timing.phases[0].key);
+      go();
+    } else { playing = false; $('.tn-poster').classList.remove('busy'); if (synced()) halt(); }
     paintControls();
   };
 
@@ -255,7 +288,7 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
   };
 
   const freeze = (t) => { // queda quieto en ese cuadro
-    V = t; stopAt = null; playing = false; dirty = true;
+    V = t; playing = false; dirty = true;
     if (synced()) { halt(); jump(); }
     paintControls();
   };
@@ -264,22 +297,19 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
     const key = timing.phases[i].key;
     setPhase(i);
     view = viewOf(stroke.phases[i]); blend = null; dirty = true;
-    if (mode !== 'golpe') { mode = 'golpe'; at = i; playing = false; V = key; paintControls(); loadClip(); return; }
+    if (mode !== 'golpe') { mode = 'golpe'; at = i; playing = false; V = key; cover(true); paintControls(); loadClip(); return; }
     if (!synced()) { playing = false; V = key; if (!ready && !failed) { at = i; $('.tn-poster').classList.add('busy'); } paintControls(); return; }
-    // Si YouTube todavía tiene su título encima, llega en cámara lenta: cuando frena, la imagen quedó limpia
-    if (started && performance.now() > veilUntil && buffered(key)) { freeze(key); return; }
-    $('.tn-poster').classList.add('busy');
-    leadRate = key > VEIL / 2000 ? 0.5 : 0.25;
-    V = Math.max(0, key - (VEIL + 100) / 1000 * leadRate);
-    stopAt = key; playing = true; waitingSince = 0;
-    roll(); paintControls();
+    rate = speed === 'mas' ? RATE.mas : slow; stop = i; lead = true;
+    // Muestra el tramo en cámara lenta y frena. Si YouTube todavía va a poner su título, arranca antes: al frenar ya se fue
+    if (clean() && buffered(key)) V = Math.max(timing.phases[i].from, key - 5 * rate);
+    else { $('.tn-poster').classList.add('busy'); V = early(key); }
+    go(); paintControls();
   };
 
   const setMode = (next) => {
     if (playing) setPlaying(false);
-    mode = next; stopAt = null; V = timing.phases[phase].key; dirty = true;
-    $('.tn-poster').hidden = true;
-    if (next === 'golpe') at = phase;
+    mode = next; V = timing.phases[phase].key; dirty = true;
+    if (next === 'golpe') { at = phase; cover(true); } else $('.tn-poster').hidden = true;
     paintControls(); loadClip();
     $('.tn-stage').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
@@ -290,27 +320,39 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
     raf = requestAnimationFrame(tick);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (playing) {
-      const speed = stopAt === null ? rate : leadRate;
       const st = synced() ? player.getPlayerState() : null;
-      if (st === PLAYING) {
+      if (stepping) {
+        // No se pide otro cuadro hasta que llegó el anterior: si el teléfono tarda, va más lento pero no se saltea nada
+        const late = Math.abs((player.getCurrentTime() ?? V) - V) > 0.05 && now - sentAt < 1500;
+        const every = Math.max(STEP, 1000 / 60 / rate);
+        if (!buffered(V)) roll();
+        else if (!late && now - sentAt >= every - 4) step(Math.min(V + every / 1000 * rate, stop < 0 ? timing.end : timing.phases[stop].key));
+      } else if (st === PLAYING) {
         waitingSince = 0;
         const vt = player.getCurrentTime() ?? seen; // recién cargado puede no saberlo todavía
-        if (vt !== seen) { seen = vt; seenAt = now; }
-        const next = seen + Math.min(0.4, (now - seenAt) / 1000 * speed);
-        if (next > V || V - next > 0.35) V = next; // el video avisa a saltos: no retroceder por eso
+        if (V - vt > 1 && moves < 3) { // a veces arranca del segundo 0 y no de donde se le pidió
+          if (now - Math.max(sentAt, veilUntil - VEIL) > 600) { moves++; sentAt = now; player.seekTo(V, true); }
+        } else {
+          if (vt !== seen) { seen = vt; seenAt = now; }
+          const next = seen + Math.min(0.4, (now - seenAt) / 1000 * nativeRate());
+          if (next > V || V - next > 0.35) V = next; // el video avisa a saltos: no retroceder por eso
+        }
       } else if (st !== null) {
         waitingSince ||= now;
+        // A veces YouTube ignora el primer pedido de arrancar: se insiste una vez antes de dejarte su botón
+        const waited = now - waitingSince;
+        if (waited > 2500 && !insisted && st !== BUFFERING) { insisted = true; roll(); }
         // No arranca solo (en el iPhone pasa con el ahorro de batería): se destapa para tocar el botón de YouTube
-        if (now - waitingSince > 5000) $('.tn-poster').hidden = true;
+        if (waited > 5000) $('.tn-poster').hidden = true;
       } else if (ready || failed) {
-        V += dt * speed;
+        V += dt * rate;
       }
-      if (stopAt !== null) {
-        if (V >= stopAt && (now > veilUntil || V >= timing.phases[phase].to)) freeze(stopAt);
-      } else {
-        if (V >= timing.end) freeze(timing.end); // no da la vuelta sola: volver a arrancar trae el título de YouTube
-        setPhase(phaseIn(timing, V));
-      }
+      const canStop = !synced() || clean(); // con el título encima no se frena: quedaría puesto
+      const key = stop < 0 ? Infinity : timing.phases[stop].key;
+      if (!lead) setPhase(stop < 0 ? phaseIn(timing, V) : Math.min(stop, phaseIn(timing, V)));
+      if (V >= key - 1e-6 && canStop) freeze(key);
+      else if (V >= timing.end - 1e-6) freeze(timing.end);
+      else if (!stepping && synced() && rate < 1 && clean() && buffered(V)) startStepping();
       dirty = true;
     }
     if (!dirty) return;
@@ -344,7 +386,12 @@ export const renderTennis = (root, stroke = chosen, at = null) => {
     else if (b.dataset.mode) { if (b.dataset.mode !== mode) setMode(b.dataset.mode); }
     else if (b.classList.contains('tn-back')) setMode('golpe');
     else if (b.dataset.frame) { const v = Math.max(timing.start, Math.min(timing.end, V + Number(b.dataset.frame) / 30)); freeze(v); setPhase(phaseIn(timing, v)); }
-    else if (b.classList.contains('tn-rate')) { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; if (synced() && stopAt === null) player.setPlaybackRate(rate); paintControls(); }
+    else if (b.classList.contains('tn-rate')) {
+      const all = Object.keys(SPEEDS);
+      speed = all[(all.indexOf(speed) + 1) % all.length];
+      if (playing) { aim(); if (stepping && rate === 1) roll(); else if (synced() && !stepping) player.setPlaybackRate(nativeRate()); }
+      paintControls();
+    }
     else if (b.dataset.view) { view = { ...VIEWS[b.dataset.view] }; dirty = true; paintControls(); }
     else if (b.classList.contains('tn-play') || b.classList.contains('tn-poster')) setPlaying(!playing);
   });

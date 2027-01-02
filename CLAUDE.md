@@ -50,8 +50,11 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
 - **Manda el reloj del video.** Cada golpe tiene `videos` (uno o más; con más de uno aparece el selector de jugador). `marks` = `[dónde empieza, cuadro
   que se muestra]` de cada fase y `end`, en segundos de ese video; `tall` si es vertical. `timing.js` lo pasa al tiempo `t` de la figura, así que
   cambiar un video es medir sus `marks`, sin tocar los cuadros. Sin `marks`, el video comparte el tiempo de la figura.
-- **YouTube tapa la imagen** con su título unos 4 segundos cada vez que arranca (`VEIL`), y si se pausa antes, queda. Por eso al tocar una fase se llega
-  en cámara lenta y recién ahí frena; con la imagen ya limpia se salta en pausa, que no lo trae de vuelta.
+- **YouTube tapa la imagen** con su título unos 4 segundos cada vez que arranca (`VEIL`), y si se pausa antes, queda. Por eso el primer tramo corre con
+  el video andando hasta que se va, y desde ahí la cámara lenta avanza cuadro por cuadro con el video en pausa (`stepping`): no lo trae de vuelta,
+  baja de 0,25× y puede frenar y seguir en cada fase. La velocidad sale de `slowOf` (cada golpe entero dura unos 32 segundos). "Normal" usa el video andando.
+  A veces YouTube ignora el primer arranque o empieza en el segundo 0: `tick` insiste una vez (`insisted`) y lo lleva a su lugar (`moves`).
+- **Para medir `marks`**, esperar a que se vaya el título, pausar y recién ahí saltar: si se pausa y salta apenas arranca, el video se corre unos 0,3 segundos.
 - **Los errores** son parches sobre los cuadros buenos (`withError`), no otra animación. `node --test test/*.mjs` revisa que
   el cuerpo sea posible y que cada error se note.
 - **Lo que cambia por golpe** va en su archivo: `start`/`end`/`contact`, `line` (`null` = sin línea de fondo), `frame` (encuadre),
@@ -63,7 +66,8 @@ pesajes con OCR de Zepp, pendientes, pomodoro, cuentas, vuelos, notas del vault 
 - **Error en video:** si el golpe tiene `errorClip` (hoy solo `saque-error.js`), la ficha de esas fases muestra el clip y `overlay.js` marca en rojo la parte
   del cuerpo (`hot`). Puntos en `public/media/tennis/<golpe>-error.json`: `rows` (un renglón por cuadro, x e y de 0 a 1 en el orden de `JOINTS`, `null` = no
   se ve), `starts` y `keys`. No dibujar sobre YouTube: sus reglas restringen tapar el reproductor.
-- El texto de cada fase tiene que coincidir con lo que hace ese jugador; si en algo es distinto, va en `off` del video (`{ fase: 'aclaración' }`).
+- El texto de cada fase tiene que coincidir con lo que hace ese jugador; si en algo es distinto, va en `off` del video (`{ fase: 'aclaración' }`). `tag` es lo que lo distingue
+  en el selector (en el saque, qué hace con los pies) y `figure`, una aclaración para la figura 3D.
 
 ## Secciones que se sacaron (dic-2026)
 
