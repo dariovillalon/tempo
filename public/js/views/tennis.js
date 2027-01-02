@@ -1,24 +1,26 @@
-// tennis.js — Tenis: elegís el golpe y lo ves fase por fase, bien hecho y con el error típico al lado.
-// Un solo reloj (T, en segundos del video en cámara lenta) mueve el video real y las dos figuras.
+// tennis.js — Tenis: elegís el golpe y lo ves en un profesional, fase por fase, con la técnica y el error típico abajo.
+// Manda el reloj del video (V, en segundos); las figuras 3D lo siguen por `toFigure`.
 
 import { escapeHtml, sanitizeUrl } from '../utils.js';
 import { icons } from '../icons.js';
 import { withError } from '../tennis/rig.js';
 import { drawFigure, viewsOf } from '../tennis/figure.js';
+import { phaseIn, timingOf, toFigure } from '../tennis/timing.js';
 import { drive } from '../tennis/drive.js';
 import { reves1 } from '../tennis/reves1.js';
 import { reves2 } from '../tennis/reves2.js';
 import { saque } from '../tennis/saque.js';
 import { smash } from '../tennis/smash.js';
 import { volea } from '../tennis/volea.js';
-import { renderReal } from './tennis-real.js';
+import { mountClip } from './tennis-clip.js';
 
 const STROKES = [drive, reves1, reves2, saque, smash, volea];
 let chosen = drive; // al volver a Tenis sigue en el golpe que estabas mirando
-const LOOKS = { real: 'Video con líneas', figura: 'Figura' };
-let look = 'real'; // en los golpes que tienen las dos formas
-const RATES = [1, 2, 0.5];
+const player1 = new Map(); // qué jugador elegiste en cada golpe
+let open3d = false;
+const RATES = [1, 0.5, 0.25, 2];
 const PLAYING = 1, PAUSED = 2;
+const VEIL = 4200; // ms que YouTube deja su título y su botón encima cada vez que arranca
 
 // ----- API del reproductor de YouTube (se carga recién al entrar a Tenis) -----
 let apiPromise = null;
@@ -37,124 +39,121 @@ const loadYouTube = () => {
 };
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const comma = (n) => String(n).replace('.', ',');
 const watchUrl = (v) => `https://www.youtube.com/watch?v=${v.id}${v.start ? `&t=${v.start}s` : ''}`;
+const posterUrl = (v) => `https://i.ytimg.com/vi/${v.id}/${v.tall ? 'oardefault' : 'hqdefault'}.jpg`;
 
-const topHtml = (stroke) => `
-    <div class="tn-top">
-      <div class="tn-strokes" role="group" aria-label="Golpe">
-        ${STROKES.map(s => `<button class="tn-chip ${s === stroke ? 'on' : ''}" data-stroke="${s.id}" aria-pressed="${s === stroke}">${escapeHtml(s.name)}</button>`).join('')}
-      </div>
-      ${stroke.real ? `<div class="tn-seg" role="group" aria-label="Cómo verlo">${Object.entries(LOOKS).map(([k, label]) => `<button class="${k === look ? 'on' : ''}" data-look="${k}" aria-pressed="${k === look}">${label}</button>`).join('')}</div>` : ''}
-    </div>`;
+const template = (stroke, video) => `
+  <div class="tn" data-shape="${video.tall ? 'tall' : 'wide'}">
+    <div class="tn-strokes" role="group" aria-label="Golpe">
+      ${STROKES.map(s => `<button class="tn-chip ${s === stroke ? 'on' : ''}" data-stroke="${s.id}" aria-pressed="${s === stroke}">${escapeHtml(s.name)}</button>`).join('')}
+    </div>
 
-const template = (stroke) => `
-  <div class="tn">
-    ${topHtml(stroke)}
-
-    <section class="card tn-video">
-      <div class="tn-tabs" role="group" aria-label="Video">
-        <button class="tn-tab" data-mode="golpe">Golpe real</button>
-        <button class="tn-tab" data-mode="clase">La clase</button>
-        <button class="tn-tab" data-mode="error">El error</button>
-      </div>
-      <div class="tn-screen"><div class="tn-player"></div><div class="tn-fail" hidden></div></div>
-      <div class="tn-credit"></div>
-    </section>
-
-    <section class="card tn-bar">
-      <div class="tn-phases" role="group" aria-label="Fases">
-        ${stroke.phases.map((p, i) => `<button class="tn-phase" data-phase="${i}"><span class="tn-fill"><i></i></span>${escapeHtml(p.short)}</button>`).join('')}
+    <section class="tn-watch">
+      <div class="tn-hero">
+        <div class="tn-stage">
+          <div class="tn-player"></div>
+          <button class="tn-poster" aria-label="Ver el golpe de ${escapeHtml(video.who)}"><img src="${posterUrl(video)}" alt=""><span>${icons.play}</span></button>
+          <div class="tn-fail" hidden></div>
+        </div>
+        <div class="tn-phases" role="group" aria-label="Fases">
+          ${stroke.phases.map((p, i) => `<button class="tn-phase" data-phase="${i}"><span class="tn-fill"><i></i></span><span>${escapeHtml(p.short)}</span></button>`).join('')}
+        </div>
       </div>
       <div class="tn-controls">
-        <button class="tn-ctl" data-step="-1" aria-label="Fase anterior">${icons.chevLeft}</button>
-        <button class="tn-ctl tn-play" aria-label="Reproducir">${icons.play}</button>
-        <button class="tn-ctl" data-step="1" aria-label="Fase siguiente">${icons.chevRight}</button>
-        <button class="tn-chip tn-loop" aria-pressed="false">Repetir fase</button>
+        <button class="tn-ctl" data-frame="-1" aria-label="Un cuadro atrás">${icons.frameBack}</button>
+        <button class="tn-ctl tn-play"></button>
+        <button class="tn-ctl" data-frame="1" aria-label="Un cuadro adelante">${icons.frameFwd}</button>
         <button class="tn-chip tn-rate" title="Velocidad"></button>
       </div>
-    </section>
-
-    <section class="card tn-compare">
-      <div class="tn-seg" role="group" aria-label="Ángulo">${Object.entries(viewsOf(stroke)).map(([k, v]) => `<button data-view="${k}">${v.label}</button>`).join('')}</div>
-      <div class="tn-figs ${stroke.frame?.tall > 3 ? 'tall' : ''}">
-        <figure class="tn-fig ok"><canvas></canvas><figcaption>Bien</figcaption></figure>
-        <figure class="tn-fig bad"><canvas></canvas><figcaption></figcaption></figure>
+      <button class="tn-chip tn-back" hidden>${icons.chevLeft} Volver al golpe</button>
+      <div class="tn-who">
+        ${stroke.videos.length > 1 ? `<div class="tn-seg" role="group" aria-label="Jugador">${stroke.videos.map((v, i) => `<button class="${v === video ? 'on' : ''}" data-who="${i}" aria-pressed="${v === video}">${escapeHtml(v.who)}</button>`).join('')}</div>` : ''}
+        <span class="tn-credit"></span>
       </div>
     </section>
 
-    <section class="card tn-sheet"></section>
+    <div class="tn-read">
+      <section class="tn-sheet"></section>
+      <details class="tn-3d" ${open3d ? 'open' : ''}>
+        <summary>Ver en 3D, desde cualquier ángulo ${icons.chevDown}</summary>
+        <div class="tn-seg" role="group" aria-label="Ángulo">${Object.entries(viewsOf(stroke)).map(([k, v]) => `<button data-view="${k}">${v.label}</button>`).join('')}</div>
+        <div class="tn-figs ${stroke.frame?.tall > 3 ? 'tall' : ''}">
+          <figure class="tn-fig ok"><canvas></canvas><figcaption>Bien</figcaption></figure>
+          <figure class="tn-fig bad"><canvas></canvas><figcaption></figcaption></figure>
+        </div>
+      </details>
+    </div>
   </div>`;
 
-const sheetHtml = (stroke, p, i) => `
+const sheetHtml = (stroke, video, p, i) => {
+  const clip = stroke.errorClip, seen = clip?.phases[p.id], off = video.off?.[p.id];
+  return `
   <div class="tn-step">Fase ${i + 1} de ${stroke.phases.length}</div>
   <h2>${escapeHtml(p.name)}</h2>
-  <div class="tn-cols">
-    <div class="tn-col ok"><h3>Cómo se hace</h3><ul>${p.good.map(g => `<li>${escapeHtml(g)}</li>`).join('')}</ul></div>
-    <div class="tn-col bad"><h3>Error típico</h3><p><strong>${escapeHtml(p.error)}.</strong> ${escapeHtml(p.why)}</p></div>
-    <div class="tn-col fix"><h3>Cómo corregirlo</h3><p>${escapeHtml(p.fix)}</p></div>
+  <ul class="tn-good">${p.good.map(g => `<li>${icons.check}<span>${escapeHtml(g)}</span></li>`).join('')}</ul>
+  ${off ? `<p class="tn-off">${escapeHtml(off)}</p>` : ''}
+  <div class="tn-error">
+    <div class="tn-kicker">Error típico</div>
+    <h3>${escapeHtml(p.error)}</h3>
+    <p>${escapeHtml(p.why)}</p>
+    <p class="tn-fix"><strong>Cómo corregirlo.</strong> ${escapeHtml(p.fix)}</p>
+    ${seen ? `
+    <figure class="tn-clip">
+      <div class="tn-clip-box"><video muted playsinline preload="auto" aria-label="${escapeHtml(seen.error)}"></video><canvas></canvas></div>
+      <figcaption><strong>Así se ve: ${escapeHtml(seen.error[0].toLowerCase() + seen.error.slice(1))}.</strong> ${escapeHtml(seen.why)}<small>Video de <a href="${sanitizeUrl(clip.credit.url)}" target="_blank" rel="noopener">${escapeHtml(clip.credit.name)}</a>, recortado</small></figcaption>
+    </figure>` : ''}
+  </div>
+  <div class="tn-more">
+    ${p.clase ? `<button class="tn-chip" data-mode="clase">${icons.play} La explicación de un profe</button>` : ''}
+    ${p.errorVideo ? `<button class="tn-chip" data-mode="error">${icons.play} El error, explicado</button>` : ''}
   </div>
   <div class="tn-src">Fuentes: ${p.sources.map(k => stroke.sources[k]).map(s => `<a href="${sanitizeUrl(s.url)}" target="_blank" rel="noopener">${escapeHtml(s.label)}</a>`).join(' · ')}</div>`;
-
-// Cambia de golpe o de forma de verlo; dice si el botón era de esos
-const navigate = (root, stroke, b) => {
-  const next = b?.dataset.stroke ? STROKES.find(s => s.id === b.dataset.stroke) : stroke;
-  if (!b?.dataset.stroke && !b?.dataset.look) return false;
-  if (next === stroke && (!b.dataset.look || b.dataset.look === look)) return true;
-  if (b.dataset.look) look = b.dataset.look;
-  window._viewCleanup(); // corta el video anterior antes de montar el nuevo
-  renderTennis(root, next, true);
-  root.querySelector(b.dataset.look ? '[data-look].on' : '.tn-strokes .on').focus();
-  return true;
 };
-const centerChosen = (root) => root.querySelector('.tn-strokes .on').scrollIntoView({ block: 'nearest', inline: 'center' }); // en el celular la fila se desliza
 
-export const renderTennis = (root, stroke = chosen, touched = false) => {
+// `at` = fase a la que ir apenas esté listo (al cambiar de jugador se sigue en la misma)
+export const renderTennis = (root, stroke = chosen, at = null) => {
   chosen = stroke;
-  if (stroke.real && look === 'real') {
-    window._viewCleanup = renderReal(root, stroke, topHtml(stroke));
-    root.querySelector('.tn').addEventListener('click', (e) => navigate(root, stroke, e.target.closest('button')));
-    centerChosen(root);
-    return;
-  }
+  const video = stroke.videos[player1.get(stroke.id) || 0];
+  const timing = timingOf(stroke, video);
   const VIEWS = viewsOf(stroke), viewOf = (p) => ({ ...VIEWS[p.view || stroke.view || 'costado'] });
-  root.innerHTML = template(stroke);
+  root.innerHTML = template(stroke, video);
   const $ = (q) => root.querySelector(q);
   const $$ = (q) => [...root.querySelectorAll(q)];
 
-  let phase = 0, T = stroke.phases[0].key;
-  let playing = false, loop = false, rate = 1, mode = 'golpe';
-  let view = viewOf(stroke.phases[0]);
-  let bad = withError(stroke.frames, stroke.phases[0].patch);
+  let phase = at ?? 0, V = at === null ? timing.start : timing.phases[at].key;
+  let playing = false, rate = 1, mode = 'golpe';
+  let stopAt = null, leadRate = 1; // al tocar una fase, llega en cámara lenta y frena en su cuadro
+  let view = viewOf(stroke.phases[phase]);
+  let bad = withError(stroke.frames, stroke.phases[phase].patch);
   let blend = null; // al cambiar de error en marcha, la figura pasa de uno a otro sin saltar
-  let dirty = true;
+  let dirty = true, closeClip = null;
 
   // ----- Video -----
-  // El golpe real va sin los botones de YouTube (tapan la imagen en pausa y acá hay controles propios);
-  // la clase los necesita. Eso se define al crear el reproductor, así que hay uno por tipo.
-  let YT = null, player = null, playerKind = '', ready = false, failed = false, priming = false, alive = true;
-  let seen = 0, seenAt = 0, waitingSince = 0;
-  // Hasta el primer toque (`touched`) queda la portada: no arranca nada solo
+  // El golpe va sin los botones de YouTube (acá hay controles propios); la clase los necesita.
+  // Eso se define al crear el reproductor, así que hay uno por tipo.
+  let YT = null, player = null, playerKind = '', ready = false, failed = false, alive = true;
+  let seen = 0, seenAt = 0, waitingSince = 0, started = false;
+  let veilUntil = Infinity; // hasta cuándo YouTube tiene su título encima; si se pausa antes, queda
   const broken = new Set(); // videos que YouTube no deja ver: los demás siguen andando
-  const synced = () => ready && !failed && mode === 'golpe' && playerKind === 'golpe' && !broken.has(stroke.video.id);
-
-  const clip = () => (mode === 'golpe' ? stroke.video : stroke.phases[phase][mode === 'clase' ? 'clase' : 'errorVideo']);
+  const synced = () => ready && !failed && mode === 'golpe' && playerKind === 'golpe' && !broken.has(video.id);
+  const clip = () => (mode === 'golpe' ? video : stroke.phases[phase][mode === 'clase' ? 'clase' : 'errorVideo']);
 
   const showFail = () => {
     const box = $('.tn-fail');
-    box.hidden = false;
+    box.hidden = false; $('.tn-poster').hidden = true;
     box.innerHTML = `<p>No pude cargar el video acá.</p><a class="btn btn-secondary" href="${watchUrl(clip())}" target="_blank" rel="noopener">Verlo en YouTube</a>`;
+    if (mode === 'golpe') $('.tn-3d').open = true; // sin video, al menos la figura
   };
-
-  const seekVideo = (t) => { if (synced()) { player.seekTo(t, true); seen = t; seenAt = performance.now(); } };
 
   const mountPlayer = (kind) => {
     try { player?.destroy(); } catch { /* el iframe ya no está */ }
-    const box = $('.tn-screen');
+    const box = $('.tn-stage');
     box.querySelector('iframe, .tn-player')?.remove();
     const slot = document.createElement('div');
     slot.className = 'tn-player';
     box.prepend(slot);
-    ready = false; priming = false; playerKind = kind;
+    ready = started = false; playerKind = kind;
     const mine = player = new YT.Player(slot, {
       host: 'https://www.youtube-nocookie.com',
       playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, ...(kind === 'golpe' ? { controls: 0, disablekb: 1, fs: 0, mute: 1 } : {}) },
@@ -166,43 +165,52 @@ export const renderTennis = (root, stroke = chosen, touched = false) => {
     });
   };
 
-  // Muestra el cuadro de la fase sin dejarlo corriendo: arranca en silencio y pausa apenas llega.
-  const prime = () => { priming = true; player.mute(); player.loadVideoById({ videoId: stroke.video.id, startSeconds: T }); };
-  // Pausa recién cuando el video avanzó de verdad: si pausa antes del primer cuadro, queda en negro.
-  let settling = false;
-  const settle = (mine, since) => {
-    settling = alive && player === mine && priming;
-    if (!settling) return;
-    if (!(player.getCurrentTime() >= T + 0.25) && performance.now() - since < 3000) { setTimeout(settle, 80, mine, since); return; }
-    settling = priming = false;
+  // Corre desde V. Hasta que arranca de verdad se carga de nuevo: un salto a mitad de la carga lo manda al segundo 0
+  const roll = () => {
     if (!synced()) return;
-    player.setPlaybackRate(rate);
-    if (!playing) { player.pauseVideo(); player.seekTo(T, true); }
+    veilUntil = Infinity; seen = V; seenAt = performance.now(); // se empieza a contar cuando arranca de verdad
+    if (!started) { player.mute(); player.loadVideoById({ videoId: video.id, startSeconds: V }); }
+    else { player.seekTo(V, true); player.playVideo(); }
+    player.setPlaybackRate(stopAt === null ? rate : leadRate);
   };
+  const halt = () => {
+    if (performance.now() < veilUntil) veilUntil = Infinity;
+    player.pauseVideo();
+  };
+  const jump = () => { // en pausa: muestra el cuadro de V sin volver a arrancar
+    if (!synced() || !started) return;
+    player.seekTo(V, true); seen = V;
+  };
+  const buffered = (t) => player.getVideoLoadedFraction() * player.getDuration() > t + 0.3;
+
   const onVideoState = (data) => {
-    if (priming) {
-      if (data === PLAYING && !settling) settle(player, performance.now());
-      return;
+    if (data === PLAYING) {
+      $('.tn-poster').hidden = true;
+      veilUntil = performance.now() + VEIL;
+      if (!started) { started = true; if (!playing) { halt(); return; } } // lo pausaste antes de que arrancara
+      player.setPlaybackRate(stopAt === null ? rate : leadRate); // al cargar vuelve a 1
     }
-    // Si le das play o pausa tocando el propio video, las figuras lo siguen
-    if (data === PLAYING && !playing) setPlaying(true, false);
-    if (data === PAUSED && playing) setPlaying(false, false);
+    // Si le das play o pausa tocando el propio video, todo lo demás lo sigue
+    if (data === PLAYING && !playing) { playing = true; paintControls(); }
+    if (data === PAUSED && playing) { playing = false; stopAt = null; if (performance.now() < veilUntil) veilUntil = Infinity; paintControls(); }
   };
 
   const loadClip = () => {
     const c = clip();
+    $('.tn').dataset.shape = mode === 'golpe' && video.tall ? 'tall' : 'wide';
     $('.tn-credit').innerHTML = mode === 'golpe'
-      ? `${escapeHtml(c.who)}, en cámara lenta. Video de <a href="${watchUrl(c)}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a>${c.note ? `. ${escapeHtml(c.note)}` : ''}`
-      : `${escapeHtml(c.name)}, de ${mmss(c.start)} a ${mmss(c.end)}. <a href="${watchUrl(c)}" target="_blank" rel="noopener">Ver la clase entera</a>`;
+      ? `${stroke.videos.length > 1 ? '' : `<strong>${escapeHtml(c.who)}</strong> · `}Video de <a href="${watchUrl(c)}" target="_blank" rel="noopener">${escapeHtml(c.name)}</a>${c.note ? `. ${escapeHtml(c.note)}` : ''}`
+      : `<strong>${escapeHtml(c.name)}</strong>, de ${mmss(c.start)} a ${mmss(c.end)} · <a href="${watchUrl(c)}" target="_blank" rel="noopener">Ver la clase entera</a>`;
     $('.tn-fail').hidden = true;
     if (failed || broken.has(c.id)) { showFail(); return; }
     if (!YT) return;
     const kind = mode === 'golpe' ? 'golpe' : 'clase';
     if (playerKind !== kind) { mountPlayer(kind); return; } // sigue en onReady
     if (!ready) return;
-    if (mode === 'golpe') { if (touched) prime(); else player.cueVideoById({ videoId: c.id, startSeconds: T }); return; }
-    priming = false;
-    player.loadVideoById({ videoId: c.id, startSeconds: c.start, endSeconds: c.end });
+    if (mode !== 'golpe') { player.loadVideoById({ videoId: c.id, startSeconds: c.start, endSeconds: c.end }); return; }
+    if (at !== null) { const i = at; at = null; goPhase(i); }
+    else if (playing) roll(); // tocaste play antes de que estuviera
+    else player.cueVideoById({ videoId: c.id, startSeconds: V }); // no arranca nada solo
   };
 
   loadYouTube().then((api) => {
@@ -215,28 +223,30 @@ export const renderTennis = (root, stroke = chosen, touched = false) => {
   const paint = () => {
     const p = stroke.phases[phase];
     $$('.tn-phase').forEach((b, i) => { b.classList.toggle('on', i === phase); b.setAttribute('aria-pressed', i === phase); });
-    $$('.tn-tab').forEach(b => { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); });
-    $('.tn-tab[data-mode="error"]').hidden = !p.errorVideo;
     $('.tn-fig.bad figcaption').textContent = p.error;
-    $('.tn-sheet').innerHTML = sheetHtml(stroke, p, phase);
+    closeClip?.(); closeClip = null;
+    $('.tn-sheet').innerHTML = sheetHtml(stroke, video, p, phase);
+    const box = $('.tn-clip-box');
+    if (box) closeClip = mountClip(box, stroke.errorClip, phase, stroke.errorClip.phases[p.id].hot);
   };
   const paintControls = () => {
     const play = $('.tn-play');
     play.innerHTML = playing ? icons.pause : icons.play;
     play.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir');
-    $('.tn-loop').classList.toggle('on', loop); $('.tn-loop').setAttribute('aria-pressed', loop);
-    $('.tn-rate').textContent = `${String(rate).replace('.', ',')}×`;
-    $('.tn-rate').setAttribute('aria-label', `Velocidad ${String(rate).replace('.', ',')}, tocá para cambiar`);
+    $('.tn-controls').hidden = mode !== 'golpe'; $('.tn-back').hidden = mode === 'golpe';
+    $('.tn-rate').textContent = `${comma(rate)}×`;
+    $('.tn-rate').setAttribute('aria-label', `Velocidad ${comma(rate)}, tocá para cambiar`);
     $$('[data-view]').forEach(b => { const v = VIEWS[b.dataset.view], on = v.az === view.az && v.el === view.el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   };
 
-  const setPlaying = (on, tellVideo = true) => {
-    playing = on; waitingSince = 0; if (on) touched = true;
-    if (tellVideo && synced()) { if (on) { player.setPlaybackRate(rate); player.playVideo(); } else player.pauseVideo(); }
+  const setPlaying = (on) => {
+    playing = on; waitingSince = 0; stopAt = null;
+    if (on) { if (V >= timing.end - 0.05) V = timing.start; $('.tn-poster').classList.add('busy'); roll(); } else if (synced()) halt();
     paintControls();
   };
 
   const setPhase = (i) => {
+    if (i === phase) return;
     if (playing) blend = { frames: bad, ball: stroke.phases[phase].ball, at: performance.now() };
     phase = i;
     bad = withError(stroke.frames, stroke.phases[i].patch);
@@ -244,78 +254,101 @@ export const renderTennis = (root, stroke = chosen, touched = false) => {
     paint();
   };
 
+  const freeze = (t) => { // queda quieto en ese cuadro
+    V = t; stopAt = null; playing = false; dirty = true;
+    if (synced()) { halt(); jump(); }
+    paintControls();
+  };
+
   const goPhase = (i) => {
-    const n = stroke.phases.length;
-    setPhase((i + n) % n);
-    const p = stroke.phases[phase];
-    T = p.key;
-    view = viewOf(p);
-    blend = null;
-    setPlaying(false);
-    if (mode === 'error' && !p.errorVideo) mode = 'golpe';
-    paint(); paintControls();
-    const st = synced() && !priming ? player.getPlayerState() : null;
-    touched = true;
-    if (st === PLAYING || st === PAUSED) seekVideo(T); else loadClip();
+    const key = timing.phases[i].key;
+    setPhase(i);
+    view = viewOf(stroke.phases[i]); blend = null; dirty = true;
+    if (mode !== 'golpe') { mode = 'golpe'; at = i; playing = false; V = key; paintControls(); loadClip(); return; }
+    if (!synced()) { playing = false; V = key; if (!ready && !failed) { at = i; $('.tn-poster').classList.add('busy'); } paintControls(); return; }
+    // Si YouTube todavía tiene su título encima, llega en cámara lenta: cuando frena, la imagen quedó limpia
+    if (started && performance.now() > veilUntil && buffered(key)) { freeze(key); return; }
+    $('.tn-poster').classList.add('busy');
+    leadRate = key > VEIL / 2000 ? 0.5 : 0.25;
+    V = Math.max(0, key - (VEIL + 100) / 1000 * leadRate);
+    stopAt = key; playing = true; waitingSince = 0;
+    roll(); paintControls();
+  };
+
+  const setMode = (next) => {
+    if (playing) setPlaying(false);
+    mode = next; stopAt = null; V = timing.phases[phase].key; dirty = true;
+    $('.tn-poster').hidden = true;
+    if (next === 'golpe') at = phase;
+    paintControls(); loadClip();
+    $('.tn-stage').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
   // ----- Reloj -----
-  // Con la clase puesta, las figuras repiten la fase que se está explicando
-  const looping = () => loop || mode !== 'golpe';
-  const range = () => (looping() ? [stroke.phases[phase].from, stroke.phases[phase].to] : [stroke.start, stroke.end]);
   let last = performance.now(), raf = 0;
   const tick = (now) => {
     raf = requestAnimationFrame(tick);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (playing) {
+      const speed = stopAt === null ? rate : leadRate;
       const st = synced() ? player.getPlayerState() : null;
       if (st === PLAYING) {
         waitingSince = 0;
         const vt = player.getCurrentTime() ?? seen; // recién cargado puede no saberlo todavía
         if (vt !== seen) { seen = vt; seenAt = now; }
-        const next = seen + Math.min(0.4, (now - seenAt) / 1000 * rate);
-        if (next > T || T - next > 0.35) T = next; // el video avisa a saltos: no retroceder por eso
+        const next = seen + Math.min(0.4, (now - seenAt) / 1000 * speed);
+        if (next > V || V - next > 0.35) V = next; // el video avisa a saltos: no retroceder por eso
       } else if (st !== null) {
         waitingSince ||= now;
-        if (now - waitingSince > 4000) T += dt * rate; // el video no arranca: que sigan las figuras
-      } else {
-        T += dt * rate;
+        // No arranca solo (en el iPhone pasa con el ahorro de batería): se destapa para tocar el botón de YouTube
+        if (now - waitingSince > 5000) $('.tn-poster').hidden = true;
+      } else if (ready || failed) {
+        V += dt * speed;
       }
-      const [from, to] = range();
-      if (T >= to || T < from - 0.4) { T = from; seekVideo(from); }
-      if (!looping()) {
-        const i = stroke.phases.findIndex(p => T < p.to);
-        if (i >= 0 && i !== phase) setPhase(i);
+      if (stopAt !== null) {
+        if (V >= stopAt && (now > veilUntil || V >= timing.phases[phase].to)) freeze(stopAt);
+      } else {
+        if (V >= timing.end) freeze(timing.end); // no da la vuelta sola: volver a arrancar trae el título de YouTube
+        setPhase(phaseIn(timing, V));
       }
       dirty = true;
     }
     if (!dirty) return;
+    dirty = false;
+    $$('.tn-phase').forEach((b, i) => {
+      const q = timing.phases[i];
+      b.style.setProperty('--done', Math.max(0, Math.min(1, (V - q.from) / (q.to - q.from))));
+    });
+    if (!$('.tn-3d').open) return;
     const k = blend ? (now - blend.at) / 500 : 1;
     if (k >= 1) blend = null;
     dirty = !!blend;
-    const p = stroke.phases[phase];
+    const p = stroke.phases[phase], t = toFigure(stroke, timing, V);
     const [good, wrong] = $$('.tn-fig canvas');
-    drawFigure(good, { stroke, frames: stroke.frames, t: T, view, trail: p.trail, ok: true });
-    drawFigure(wrong, { stroke, frames: bad, t: T, view, trail: p.trail, ball: p.ball, from: blend && { frames: blend.frames, ball: blend.ball, k: Math.max(0, k) }, ok: false, hot: T >= p.from && T <= p.to ? p.hot : [] });
-    $$('.tn-phase').forEach((b, i) => {
-      const q = stroke.phases[i];
-      b.querySelector('i').style.width = `${Math.max(0, Math.min(1, (T - q.from) / (q.to - q.from))) * 100}%`;
-    });
+    drawFigure(good, { stroke, frames: stroke.frames, t, view, trail: p.trail, ok: true });
+    drawFigure(wrong, { stroke, frames: bad, t, view, trail: p.trail, ball: p.ball, from: blend && { frames: blend.frames, ball: blend.ball, k: Math.max(0, k) }, ok: false, hot: t >= p.from && t <= p.to ? p.hot : [] });
   };
 
   // ----- Interacción -----
+  const swap = (next, focus, keep = null) => {
+    window._viewCleanup(); // corta el video anterior antes de montar el nuevo
+    renderTennis(root, next, keep);
+    root.querySelector(focus).focus({ preventScroll: true });
+  };
   root.querySelector('.tn').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (navigate(root, stroke, b)) return;
-    if (b.dataset.phase) goPhase(Number(b.dataset.phase));
-    else if (b.dataset.step) goPhase(phase + Number(b.dataset.step));
-    else if (b.dataset.mode) { if (b.dataset.mode !== mode || mode !== 'golpe') { mode = b.dataset.mode; touched = true; setPlaying(false, false); paint(); loadClip(); } }
-    else if (b.classList.contains('tn-rate')) { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; if (synced()) player.setPlaybackRate(rate); paintControls(); }
+    if (b.dataset.stroke) { if (b.dataset.stroke !== stroke.id) swap(STROKES.find(s => s.id === b.dataset.stroke), '.tn-strokes .on'); }
+    else if (b.dataset.who) { const i = Number(b.dataset.who); if (stroke.videos[i] !== video) { player1.set(stroke.id, i); swap(stroke, '[data-who].on', phase); } }
+    else if (b.dataset.phase) goPhase(Number(b.dataset.phase));
+    else if (b.dataset.mode) { if (b.dataset.mode !== mode) setMode(b.dataset.mode); }
+    else if (b.classList.contains('tn-back')) setMode('golpe');
+    else if (b.dataset.frame) { const v = Math.max(timing.start, Math.min(timing.end, V + Number(b.dataset.frame) / 30)); freeze(v); setPhase(phaseIn(timing, v)); }
+    else if (b.classList.contains('tn-rate')) { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; if (synced() && stopAt === null) player.setPlaybackRate(rate); paintControls(); }
     else if (b.dataset.view) { view = { ...VIEWS[b.dataset.view] }; dirty = true; paintControls(); }
-    else if (b.classList.contains('tn-loop')) { loop = !loop; paintControls(); }
-    else if (b.classList.contains('tn-play')) setPlaying(!playing);
+    else if (b.classList.contains('tn-play') || b.classList.contains('tn-poster')) setPlaying(!playing);
   });
+  $('.tn-3d').addEventListener('toggle', () => { open3d = $('.tn-3d').open; dirty = true; });
 
   // Arrastrar para girar la cámara; las dos figuras giran juntas
   const figs = $('.tn-figs');
@@ -331,14 +364,15 @@ export const renderTennis = (root, stroke = chosen, touched = false) => {
   const ro = new ResizeObserver(() => { dirty = true; });
   ro.observe(figs);
 
-  centerChosen(root);
+  if (at !== null) $('.tn-poster').classList.add('busy');
+  $('.tn-strokes .on').scrollIntoView({ block: 'nearest', inline: 'center' }); // en el celular la fila se desliza
   paint(); paintControls(); loadClip();
   raf = requestAnimationFrame(tick);
 
   window._viewCleanup = () => {
     alive = false;
     cancelAnimationFrame(raf);
-    ro.disconnect();
+    ro.disconnect(); closeClip?.();
     try { player?.destroy(); } catch { /* el iframe ya no está */ }
   };
 };

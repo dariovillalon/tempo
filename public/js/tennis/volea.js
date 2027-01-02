@@ -40,7 +40,7 @@ export const volea = {
   frame: { y: 0.98, z: 0.42, tall: 2.3, wide: 2.6 },
   ball: { in: [1.6, 0.05, 0], out: [1.9, 0.12, -0.5] },
   views: { frente: { label: 'Frente', az: -84, el: 8 } },
-  video: { id: 'hjjC3rwf368', name: 'Essential Tennis', who: 'Roger Federer' },
+  videos: [{ id: 'hjjC3rwf368', name: 'Essential Tennis', who: 'Roger Federer' }],
   frames,
   phases: [
     {

@@ -40,7 +40,7 @@ export const reves2 = {
   frame: { y: 1.0, tall: 2.35 },
   // El video está filmado desde su izquierda
   views: { costado: { label: 'Costado', az: 172, el: 7 }, atras: { label: 'Atrás', az: 76, el: 12 }, frente: { label: 'Frente', az: -104, el: 8 }, arriba: { label: 'Arriba', az: 166, el: 66 } },
-  video: { id: 'zTllwBs0my8', name: 'Bob shi', who: 'Novak Djokovic' },
+  videos: [{ id: 'sD5scyZaiQE', name: 'Slow-Mo Tennis', who: 'Novak Djokovic', tall: true, end: 24, marks: [[11.6, 12], [13.5, 14.6], [15.3, 17.3], [18.8, 19.4], [19.8, 20.05], [20.5, 21.9]] }],
   frames,
   phases: [
     {

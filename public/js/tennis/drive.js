@@ -49,7 +49,8 @@ export const drive = {
   end: 16,
   contact: 11.25,
   ball: { in: [3.4, -0.12, 0], out: [5.1, 0.5, -0.2] },
-  video: { id: 'QAcBgVZheDo', name: 'Find Your Game', who: 'Grigor Dimitrov' },
+  videos: [{ id: 'inVbWJNK5RI', name: 'Slow-Mo Tennis', who: 'Carlos Alcaraz', tall: true, end: 8.6, marks: [[1.8, 1.98], [2.15, 3], [3.4, 3.9], [4.05, 4.5], [5.1, 5.32], [5.5, 6.4]],
+    off: { espera: 'Acá Alcaraz está en el saltito previo, con los pies más juntos.', final: 'Acá Alcaraz termina más de frente a la red y con la raqueta más arriba.' } }],
   frames,
   phases: [
     {
