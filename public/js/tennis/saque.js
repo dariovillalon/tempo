@@ -53,8 +53,14 @@ export const saque = {
   ball: { toss: { t: 13.1, top: 3.02 }, out: [4.6, -0.7, 0] },
   views: { costado: { label: 'Costado', az: 6, el: 5 }, atras: { label: 'Atrás', az: 100, el: 8 } },
   videos: [
-    { id: '1W3G7G0jGxc', name: 'Slow-Mo Tennis', who: 'Novak Djokovic', tall: true, end: 9.6, marks: [[0, 1.7], [2.7, 4], [4.8, 6.1], [6.5, 7], [7.2, 7.4], [7.6, 8.5]] },
-    { id: 'h1-Deak64WI', name: 'Slow-Mo Tennis', who: 'Jannik Sinner', tall: true, end: 7.25, marks: [[0, 0.2], [0.75, 1.32], [1.9, 3.4], [3.65, 4.15], [4.45, 4.62], [4.8, 6.1]] },
+    { id: 'XXW-3qKkkak', name: 'Slow-Mo Tennis', who: 'Alexander Zverev', tag: 'junta los pies', tall: true, end: 9.1, marks: [[0, 1], [1.55, 2.8], [3.1, 4.55], [4.95, 5.55], [5.7, 5.95], [6.1, 7.2]],
+      off: {
+        base: 'Zverev también arranca con los pies separados. Los junta después de lanzar la pelota.',
+        trofeo: 'Mientras la pelota sube, Zverev arrastra el pie de atrás hasta dejarlo al lado del de adelante: así lleva más peso hacia la pelota. Dejarlos separados, como Djokovic y Sinner, da un poco más de equilibrio. Las dos formas sirven.',
+      },
+      figure: 'La figura saca con los pies separados.' },
+    { id: '1W3G7G0jGxc', name: 'Slow-Mo Tennis', who: 'Novak Djokovic', tag: 'pies separados', tall: true, end: 9.6, marks: [[0, 1.7], [2.7, 4], [4.8, 6.1], [6.5, 7], [7.2, 7.4], [7.6, 8.5]] },
+    { id: 'h1-Deak64WI', name: 'Slow-Mo Tennis', who: 'Jannik Sinner', tag: 'pies separados', tall: true, end: 7.25, marks: [[0, 0.2], [0.75, 1.32], [1.9, 3.4], [3.65, 4.15], [4.45, 4.62], [4.8, 6.1]] },
   ],
   frames,
   phases: [
@@ -122,7 +128,7 @@ export const saque = {
         19.42: { handL: [0.26, -0.42, -0.18], shYaw: 10, hipYaw: 16, tilt: 22 },
       },
       clase: { ...MT, start: 466, end: 516 },
-      sources: ['ta', 'kovacs', 'mt', 'fct'],
+      sources: ['ta', 'kovacs', 'mt', 'fct', 'hk'],
     },
     {
       id: 'caida', short: 'Caída', name: 'Caída de la raqueta', from: 17.4, to: 19.1, key: 18.5,
@@ -197,6 +203,7 @@ export const saque = {
     mozo: { label: 'Feel Tennis (bandeja de mozo)', url: 'https://www.feeltennis.net/correcting-the-waiters-serve/' },
     fct: { label: 'Federación Colombiana de Tenis', url: 'https://www.fedecoltenis.com/userfiles/Capacitacion/2013/ERRORES%20FUNDAMENTALES%20DE%20LOS%20GOLPES%20BASICOS.doc' },
     itf: { label: 'ITF, curso de nivel 2', url: 'https://www.fedecoltenis.com/userfiles/Capacitacion/tecnica%20avanzada%20del%20serviccio.pdf' },
+    hk: { label: 'Human Kinetics (pies juntos o separados)', url: 'https://us.humankinetics.com/blogs/excerpt/the-anatomy-of-a-successful-serve' },
     kovacs: { label: 'Kovacs y Ellenbecker (2011)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3445225/' },
   },
 };

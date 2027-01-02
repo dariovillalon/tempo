@@ -10,7 +10,7 @@ import { reves2 } from '../public/js/tennis/reves2.js';
 import { saque } from '../public/js/tennis/saque.js';
 import { smash } from '../public/js/tennis/smash.js';
 import { volea } from '../public/js/tennis/volea.js';
-import { phaseIn, timingOf, toFigure } from '../public/js/tennis/timing.js';
+import { nextStop, phaseIn, slowOf, timingOf, toFigure } from '../public/js/tennis/timing.js';
 import { JOINTS, drawLimb, pointAt } from '../public/js/tennis/overlay.js';
 
 const STROKES = [drive, reves1, reves2, saque, smash, volea];
@@ -168,6 +168,12 @@ for (const s of STROKES) {
         assert.equal(phaseIn(t, q.key), i);
         assert.ok(Math.abs(toFigure(s, t, q.key) - s.phases[i].key) < 1e-9, `${s.phases[i].id}: la figura muestra otro momento`);
       });
+      // En cámara lenta frena una vez en cada fase, y el golpe entero dura lo suficiente para seguirlo
+      const stops = [];
+      for (let x = t.start, i; (i = nextStop(t, x)) >= 0; x = t.phases[i].key) stops.push(i);
+      assert.deepEqual(stops, s.phases.map((_, i) => i));
+      const lasts = (t.end - t.start) / slowOf(t);
+      assert.ok(lasts >= 25 && lasts <= 40, `en cámara lenta dura ${lasts.toFixed(0)} s`);
       assert.equal(toFigure(s, t, t.start - 1), s.start);
       assert.equal(toFigure(s, t, t.end), s.end);
       assert.equal(toFigure(s, t, t.end + 1), s.end);

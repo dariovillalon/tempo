@@ -12,7 +12,7 @@ const load = (url, read) => {
   return files.get(url);
 };
 
-const HOLD = 1400; // lo que queda quieto en el error
+const HOLD = 2600; // lo que queda quieto en el error
 
 // `box` tiene un <video> y un <canvas> encima. Devuelve cómo apagarlo.
 export const mountClip = (box, clip, phase, hot) => {
@@ -51,7 +51,7 @@ export const mountClip = (box, clip, phase, hot) => {
       const next = () => { onFrame(video.currentTime); raf = requestAnimationFrame(next); };
       raf = requestAnimationFrame(next);
     }
-    video.onloadedmetadata = () => { video.playbackRate = 0.5; if (still) stop(); else again(); };
+    video.onloadedmetadata = () => { video.playbackRate = 0.3; if (still) stop(); else again(); };
     video.src = src;
   }).catch(() => { if (alive) box.closest('.tn-clip').hidden = true; }); // sin el clip, el error ya está explicado en palabras
 

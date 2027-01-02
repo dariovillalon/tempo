@@ -10,6 +10,13 @@ export const timingOf = (stroke, video) => {
 
 export const phaseIn = (timing, v) => Math.max(0, timing.phases.findLastIndex(p => p.from <= v));
 
+// Cámara lenta: cada video trae su propia lentitud, así que se fija cuánto dura el golpe entero en pantalla
+const LAP = 32; // segundos
+export const slowOf = (timing) => Math.max(0.25, Math.min(0.8, (timing.end - timing.start) / LAP));
+
+// La próxima fase en la que frena, o -1 si ya pasó por todas
+export const nextStop = (timing, v) => timing.phases.findIndex(p => p.key > v + 0.05);
+
 // Segundo del video -> segundo de la figura, estirando cada tramo para que las fases coincidan
 export const toFigure = (stroke, timing, v) => {
   const from = [], to = [];

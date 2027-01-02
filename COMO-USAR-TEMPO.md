@@ -43,9 +43,10 @@
 
 ## Tenis
 - Elegí el **golpe** arriba: Drive, Revés a una mano, Revés a dos manos, Saque, Smash o Volea. En el celular la fila se desliza.
-- Tocá **▶** y ves el golpe entero en un profesional, en cámara lenta. En el saque podés elegir entre **Djokovic** y **Sinner**.
-- Tocá una **fase** (por ejemplo Trofeo o Impacto): el video llega despacio y frena justo ahí. Los botones de los costados van cuadro por cuadro.
-- El botón **1×** cambia la velocidad.
+- Tocá **▶** y ves el golpe de un profesional en cámara lenta. Frena solo en cada fase para que leas; tocá **Seguir** para pasar a la próxima.
+- En el saque elegís entre **Zverev**, que junta los pies, y **Djokovic** o **Sinner**, que los dejan separados.
+- Tocá una **fase** (por ejemplo Trofeo o Impacto) para ver solo ese tramo. Los botones de los costados van cuadro por cuadro.
+- El botón **Lento** cambia la velocidad: **Más lento** va a la mitad, y **Normal** pasa el video de corrido, sin frenar.
 - Abajo está cómo se hace, el error típico y cómo corregirlo. En el saque, tres fases muestran el error en un jugador real, marcado en rojo.
 - **La explicación de un profe** y **El error, explicado** van al minuto justo de la clase de un entrenador.
 - **Ver en 3D** abre dos figuras, bien y con el error: arrastralas para girarlas.
